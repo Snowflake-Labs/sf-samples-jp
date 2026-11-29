@@ -1,0 +1,41 @@
+# This folder is published as a hands-on for detection with ML / AI on Snowflake.
+# Only learner-facing material is committed: notebooks, the code and SQL they use, setup/teardown,
+# the one-command setup and Workspace sync scripts, and the learner documents.
+# Resources used only to develop, generate, verify, or audit this material stay local (not published).
+
+# Internal working documents (plan, design notes for maintainers)
+AGENTS.md
+PLAN.md
+
+# Development records and conventions (for maintainers, not for learners)
+docs/*/design/CHANGELOG.md
+docs/*/design/notebook_conventions.md
+docs/*/design/headless_execution.md
+
+# Tests and lint configuration
+tests/
+conftest.py
+ruff.toml
+
+# Notebook generation, headless execution, output merging, and pre-publication audit
+scripts/audit_public.py
+scripts/build_*_notebook.py
+scripts/run_notebook.py
+scripts/run_all_notebooks.sh
+scripts/merge_outputs.py
+
+# Scratch notebooks and executed copies made during verification
+notebooks/*/_*.ipynb
+**/executed/
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+
+# Jupyter / OS / logs
+.ipynb_checkpoints/
+.DS_Store
+*.log

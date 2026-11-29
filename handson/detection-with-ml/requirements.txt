@@ -1,0 +1,13 @@
+# Additional packages. Normally not needed.
+# The Container Runtime (the notebook runtime) and ML Jobs containers already include the packages this hands-on uses:
+# plotly / xgboost / torch / scikit-learn / snowflake-ml-python.
+# Only if something is missing, run `!pip install -r ../../requirements.txt` in the notebook
+# (the Japanese notebooks under notebooks/ja/ and the English notebooks under notebooks/en/ are at the same depth)
+# (this needs an External Access Integration; see setup/01a_admin_pypi_access.sql).
+#
+# Verified versions (verified from a local Jupyter connected to Snowflake; see "Verification status" in the README):
+#   snowflake-ml-python 2.7.0 / snowflake-snowpark-python 1.56 / xgboost 3.2.0 / torch 2.15.0 / plotly 7.1.0 / scikit-learn 1.9.1
+# The local environment is managed with uv (pyproject.toml and uv.lock; see "Step 5" in the README).
+xgboost
+torch
+plotly
