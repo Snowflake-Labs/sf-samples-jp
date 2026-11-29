@@ -56,7 +56,7 @@ GRANT ROLE DETECTION_ML_ROLE TO USER <user>;
 4. Notebook エディターの左上で、ロールに `DETECTION_ML_ROLE`、Warehouse に `DETECTION_ML_WH` を選びます。
 
 > [!NOTE]
-> P7-Z1 は `RUNTIME 'V3-CPU-PY3.12'`（Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0）の Workspace ヘッドレス実行で、日本語 00〜07 を完走しました。ローカル FULL は Python 3.11.6、`snowflake-ml-python` 2.7.0、`xgboost` 3.2.0 です。ランタイムの違いにより 02 の Registry V1 と下流の数値が変わることを観測しました。英語の 00〜03・05・06、Snowsight のブラウザ上の対話操作、Streamlit のレビュー画面の人による操作は未確認です。API エラーが出たときは[トラブルシューティング](../../docs/ja/troubleshooting.md)を参照してください。2.7.0 を `!pip install` で追加するには PyPI EAI が必要です。[パッケージの公式ドキュメント](https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/notebooks-in-workspaces-packages-runtime)を参照してください。
+> P7-Z1 は `RUNTIME 'V3-CPU-PY3.12'`（Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0）の Workspace ヘッドレス実行で、日本語 00〜07 を完走しました。ローカル FULL は Python 3.11.6、`snowflake-ml-python` 2.7.0、`xgboost` 3.2.0 です。ランタイムの違いにより 02 の Registry V1 と下流の数値が変わることを観測しました。英語の 00〜03・05・06、Snowsight のブラウザ上の対話操作は未確認です。API エラーが出たときは[トラブルシューティング](../../docs/ja/troubleshooting.md)を参照してください。2.7.0 を `!pip install` で追加するには PyPI EAI が必要です。[パッケージの公式ドキュメント](https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/notebooks-in-workspaces-packages-runtime)を参照してください。
 
 ## 4. Notebook を実行する
 

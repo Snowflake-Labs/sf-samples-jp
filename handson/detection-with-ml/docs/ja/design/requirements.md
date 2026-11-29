@@ -88,7 +88,7 @@
 
 P7-Z1 は、追加権限なしの `DETECTION_ML_ROLE` で Notebook Project を作成し、`EXECUTE NOTEBOOK PROJECT`、`RUNTIME 'V3-CPU-PY3.12'`、Compute Pool `DETECTION_ML_POOL`、Warehouse `DETECTION_ML_WH` を使って実行しました。日本語は 00〜07 がすべて成功し、英語は 04a・04b・07 が成功しました。英語の 00〜03・05・06 はこの Workspace 経路で実行していません。ランタイムのプローブ値は Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0 です。
 
-Notebook Project は現在 Code Bundle と呼ばれます。旧 Notebook Project の構文は、ノートブックをヘッドレスで実行する CI のような任意経路です。[`EXECUTE NOTEBOOK PROJECT` の公式リファレンス](https://docs.snowflake.com/en/sql-reference/sql/execute-notebook-project)を参照してください。`RUNTIME 'V3-CPU-PY3.12'` は動作し、`'V3.0-CPU-PY3.12'` は動作しませんでした（2026-11-19 の観測）。セル出力は SQL で取り出せないため、これは完走のみの確認であり、出力数値の一致は確認していません。Snowsight のブラウザでの対話操作と Streamlit のレビュー画面の人による操作は未確認です。
+Notebook Project は現在 Code Bundle と呼ばれます。旧 Notebook Project の構文は、ノートブックをヘッドレスで実行する CI のような任意経路です。[`EXECUTE NOTEBOOK PROJECT` の公式リファレンス](https://docs.snowflake.com/en/sql-reference/sql/execute-notebook-project)を参照してください。`RUNTIME 'V3-CPU-PY3.12'` は動作し、`'V3.0-CPU-PY3.12'` は動作しませんでした（2026-11-19 の観測）。セル出力は SQL で取り出せないため、これは完走のみの確認であり、出力数値の一致は確認していません。Snowsight のブラウザでの対話操作は未確認です。
 
 ### 2.6 Feature Store、Experiment Tracking、Model Registry、Model Monitor、Lineage
 

@@ -195,7 +195,7 @@ On 2026-11-19 JST, P7-Z1 backed up both Workspaces, ran `setup/99_teardown.sql` 
 
 The Workspace runtime was also verified using only `DETECTION_ML_ROLE`: Notebook Projects were created and executed through `EXECUTE NOTEBOOK PROJECT` with `RUNTIME 'V3-CPU-PY3.12'`, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`. Japanese modules 00 through 07 succeeded; English 04a, 04b, and 07 succeeded. The runtime probe reported Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0. `EXECUTE NOTEBOOK PROJECT` does not expose executed cell outputs through SQL, so this verifies completion, not equality of output values. Notebook Project objects are now called Code Bundles; this is an optional CI-style headless verification route. `RUNTIME 'V3-CPU-PY3.12'` worked, whereas `'V3.0-CPU-PY3.12'` did not, as observed on 2026-11-19.
 
-The following remain unverified: Workspace execution of English 00-03, 05, and 06; interactive browser operation in Snowsight; human operation of the Streamlit review screen; and behavior in trial accounts and Standard Edition. A runtime difference is now measured: V1 of module 02 was first registered in the Workspace runtime, which affected later local results. See [execution results summary](docs/en/results/summary.md) for metrics and the drift explanation.
+The following remain unverified: Workspace execution of English 00-03, 05, and 06; interactive browser operation in Snowsight; and behavior in trial accounts and Standard Edition. A runtime difference is now measured: V1 of module 02 was first registered in the Workspace runtime, which affected later local results. See [execution results summary](docs/en/results/summary.md) for metrics and the drift explanation.
 
 ## Documentation
 

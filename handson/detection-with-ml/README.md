@@ -198,7 +198,7 @@ export SNOWFLAKE_ROLE=DETECTION_ML_ROLE
 
 Workspace ランタイムも、`DETECTION_ML_ROLE` だけで Notebook Project を作成し、`EXECUTE NOTEBOOK PROJECT`、`RUNTIME 'V3-CPU-PY3.12'`、Compute Pool `DETECTION_ML_POOL`、Warehouse `DETECTION_ML_WH` を使って検証しました。日本語は 00〜07、英語は 04a・04b・07 が成功しました。ランタイムのプローブ値は Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0 です。`EXECUTE NOTEBOOK PROJECT` のセル出力は SQL で取得できないため、この検証は完走の確認であり、出力数値の一致は確認していません。Notebook Project は現在 Code Bundle と呼ばれ、この方式は CI のような任意のヘッドレス検証経路です。`RUNTIME 'V3-CPU-PY3.12'` は動作しましたが、`'V3.0-CPU-PY3.12'` は動作しませんでした（2026-11-19 の観測）。
 
-未確認なのは、英語の 00〜03・05・06 の Workspace 実行、Snowsight のブラウザでの対話操作、Streamlit のレビュー画面の人による操作、トライアルアカウントと Standard Edition での動作です。ランタイム差は実測済みであり、02 の V1 は Workspace ランタイムで最初に登録されたため、その後のローカル結果にも影響しました。数値と差異の詳細は [実行結果の要約](docs/ja/results/summary.md) を参照してください。
+未確認なのは、英語の 00〜03・05・06 の Workspace 実行、Snowsight のブラウザでの対話操作、トライアルアカウントと Standard Edition での動作です。ランタイム差は実測済みであり、02 の V1 は Workspace ランタイムで最初に登録されたため、その後のローカル結果にも影響しました。数値と差異の詳細は [実行結果の要約](docs/ja/results/summary.md) を参照してください。
 
 ## ドキュメント
 
