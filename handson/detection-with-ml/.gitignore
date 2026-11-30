@@ -20,6 +20,7 @@ ruff.toml
 # Notebook generation, headless execution, output merging, and pre-publication audit
 scripts/audit_public.py
 scripts/build_*_notebook.py
+scripts/md_style.py
 scripts/run_notebook.py
 scripts/run_all_notebooks.sh
 scripts/merge_outputs.py
