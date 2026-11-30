@@ -19,7 +19,7 @@ It separates administrator bootstrap work from the least privileges granted to t
 | **Make `DETECTION_ML_ROLE` own database `DETECTION_ML_STUDY` and all its schemas, including `PUBLIC`.** | A schema owner can create arbitrary objects in that schema. This hands-on creates tables, views, stages, models, Monitors, Experiments, Tasks, Alerts, Streamlit apps, services, `ANOMALY_DETECTION` objects, Datasets, and Code Bundles, so this approach reduces omissions compared with individual `CREATE <type>` grants. It grants no privileges to other databases. |
 | **The administrator creates account-level objects (warehouse, Compute Pool, and EAI) and grants only required privileges.** | `CREATE COMPUTE POOL` and `CREATE INTEGRATION` are account privileges. Transferring warehouse or Compute Pool ownership would permit changes to size or node count and could remove cost limits. |
 | **Keep account-level privileges to the minimum required.** | Task graphs and Alerts require `EXECUTE TASK` and `EXECUTE ALERT`. Serverless `EXECUTE MANAGED TASK` and `EXECUTE MANAGED ALERT` are not used. |
-| **Explicitly grant privileges normally held by PUBLIC.** | Some organizations remove `SNOWFLAKE.CORTEX_USER`, `USE AI FUNCTIONS`, and `VIEW LINEAGE` from PUBLIC. `setup/01_admin_setup.sql` grants all three explicitly to reduce environment differences. `SNOWFLAKE.PYPI_REPOSITORY_USER` is not granted; an administrator grants it only when Artifact Repository is used. |
+| **Explicitly grant privileges normally held by PUBLIC.** | Some organizations remove `SNOWFLAKE.CORTEX_USER`, `USE AI FUNCTIONS`, and `VIEW LINEAGE` from PUBLIC. `setup/01_admin_setup.sql` grants all three explicitly to reduce environment differences. `SNOWFLAKE.PYPI_REPOSITORY_USER` (Artifact Repository), which the review app (Streamlit container runtime) needs to install the dependencies in `pyproject.toml`, is granted explicitly for the same reason. |
 | **Verify least privilege using a user that has only `DETECTION_ML_ROLE`.** | Notebooks and Code Bundles can run with secondary roles enabled. Verification by a user who has an administrator role could succeed using those privileges. |
 
 ---
@@ -84,7 +84,7 @@ An administrator runs `setup/01_admin_setup.sql` once initially. In a personal a
 | Account | `EXECUTE TASK`, `EXECUTE ALERT` | Runs Task graphs and Alerts. |
 | Account | `USE AI FUNCTIONS`, `VIEW LINEAGE` | Uses Cortex AI functions and Lineage. |
 | `SNOWFLAKE` database (optional) | `SNOWFLAKE.USAGE_VIEWER` database role, or `GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE` | An administrator grants this only when the 07 cost cell must read `ACCOUNT_USAGE` Experiment and AI-function usage history. Current `setup/` does not grant it. If permission or history is unavailable, the cell prints guidance and continues. |
-| Database role | `SNOWFLAKE.CORTEX_USER` (`SNOWFLAKE.PYPI_REPOSITORY_USER` only when Artifact Repository is used; not granted in `setup/`) | Cortex AI functions and optional Artifact Repository. |
+| Database role | `SNOWFLAKE.CORTEX_USER`, `SNOWFLAKE.PYPI_REPOSITORY_USER` | Cortex AI functions, and installing the dependencies of the review app (Streamlit) through Artifact Repository. |
 
 ### Current Bootstrap Configuration
 
@@ -125,6 +125,11 @@ GRANT ROLE DETECTION_ML_ROLE TO USER IDENTIFIER($HANDSON_USER);
 GRANT OWNERSHIP ON DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON ALL SCHEMAS IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON ALL STAGES IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
+-- Objects that already exist are moved to the participant role too (0 objects in a fresh environment).
+-- Objects created while running notebooks or SQL as ACCOUNTADMIN are owned by ACCOUNTADMIN, and `DETECTION_ML_ROLE` cannot see them.
+-- This is why the review app (owner's rights) and ML functions that cannot use secondary roles fail with "does not exist or not authorized". Re-running repairs it.
+GRANT OWNERSHIP ON ALL TABLES IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
+-- VIEWS / FUNCTIONS / MODELS / EXPERIMENTS / DATASETS / MODEL MONITORS / ALERTS / TASKS take the same form (see setup/01_admin_setup.sql).
 
 GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE DETECTION_ML_WH TO ROLE DETECTION_ML_ROLE;
 GRANT USAGE, MONITOR, OPERATE ON COMPUTE POOL DETECTION_ML_POOL TO ROLE DETECTION_ML_ROLE;
@@ -132,8 +137,8 @@ GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
 
 -- Create EAI in a separate script (setup/01a_admin_pypi_access.sql) and grant it only when package retrieval is required.
 GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
--- Only when Artifact Repository is used (not granted by setup/):
--- GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
+-- Artifact Repository (built-in PyPI mirror) for the dependencies of the review app (Streamlit).
+GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
 
 GRANT EXECUTE TASK ON ACCOUNT TO ROLE DETECTION_ML_ROLE;
 GRANT EXECUTE ALERT ON ACCOUNT TO ROLE DETECTION_ML_ROLE;

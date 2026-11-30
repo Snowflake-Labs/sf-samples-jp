@@ -26,7 +26,7 @@ Notebooks load `common/` from the project root. Both the Japanese notebooks (`no
 
 ### Permission errors (`Insufficient privileges`, `does not exist or not authorized`)
 
-- Confirm that the Notebook session role is `DETECTION_ML_ROLE` (`SELECT CURRENT_ROLE()`).
+- Confirm that the Notebook session role is `DETECTION_ML_ROLE` (`SELECT CURRENT_ROLE()`). If you run as another role such as `ACCOUNTADMIN`, the tables, views, models and so on that you create are owned by that role and `DETECTION_ML_ROLE` cannot see them. This is why the review app (Streamlit, which runs with the privileges of `DETECTION_ML_ROLE`) and ML functions that cannot use secondary roles fail with `Object '...' does not exist or not authorized`. Check the owners with `SELECT table_schema, table_name, table_owner FROM DETECTION_ML_STUDY.INFORMATION_SCHEMA.TABLES WHERE table_owner <> 'DETECTION_ML_ROLE' AND table_schema <> 'INFORMATION_SCHEMA'`. To fix it, the administrator runs `setup/01_admin_setup.sql` again (it moves the owner of the existing tables, views, functions, models, Experiments, Datasets, Model Monitors, Alerts and Tasks to `DETECTION_ML_ROLE`; no data is deleted). From then on, run as `DETECTION_ML_ROLE`.
 - Confirm that the administrator setup completed. `SHOW GRANTS TO ROLE DETECTION_ML_ROLE` should show database OWNERSHIP and USAGE on the Warehouse and Compute Pool. See [privileges.md](design/privileges.md) for the permission design.
 - In a shared Workspace, a Notebook cannot run if the account session policy prohibits secondary roles. Use a personal Workspace.
 
@@ -91,6 +91,16 @@ Streamlit in Snowflake prefixes query-parameter keys with `streamlit-`. Append `
 - The Streamlit application can take several minutes to start initially. Open `DETECTION_ML_REVIEW_APP` from **Projects > Streamlit** in Snowsight.
 - The application runs on `SYSTEM_COMPUTE_POOL_CPU`. Confirm that `setup/01_admin_setup.sql` grants its USAGE privilege.
 - The application runs with the owner (`DETECTION_ML_ROLE`) privileges. Sharing it with users in another role requires USAGE on the application.
+- If the application does not start (the error screen stays), read the logs of the app container. The container is created when the app is opened for the first time.
+
+  ```sql
+  SHOW SERVICES IN SCHEMA DETECTION_ML_STUDY.REVIEW;  -- use the name of the row whose managing_object_name is DETECTION_ML_REVIEW_APP
+  SELECT SYSTEM$GET_SERVICE_LOGS('DETECTION_ML_STUDY.REVIEW.<name>', 0, '<name in lower case>', 200);
+  ```
+
+  If the log says `Could not find a pyproject.toml or requirements.txt`, `pyproject.toml` is missing from the stage `@DETECTION_ML_STUDY.REVIEW.STREAMLIT_STAGE/app/` (check with `LIST`). Recreate the app with `uv run python scripts/setup_environment.py --skip-admin --skip-data --skip-workspaces` (it uploads `review_app/pyproject.toml` and attaches the artifact repository).
+- If package installation fails, check that `artifact_repositories` in `SHOW STREAMLITS` is not empty and that `DETECTION_ML_ROLE` has `SNOWFLAKE.PYPI_REPOSITORY_USER` (granted if the administrator ran `setup/01_admin_setup.sql`).
+- Check the owner of the old app before recreating it. If you ran notebook 05 as `ACCOUNTADMIN`, the app is owned by `ACCOUNTADMIN` and `DETECTION_ML_ROLE` cannot recreate it. In that case the administrator runs `DROP STREAMLIT DETECTION_ML_STUDY.REVIEW.DETECTION_ML_REVIEW_APP;` and the app is then recreated as `DETECTION_ML_ROLE`.
 
 ### 06: Task, Alert, or Model Monitor errors
 

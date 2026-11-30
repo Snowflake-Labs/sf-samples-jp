@@ -20,7 +20,7 @@
 - `common/` のファイルを編集した後は、カーネルを再起動してください（import 済みのモジュールは自動では更新されません）。
 
 ### 権限のエラー（`Insufficient privileges`、`does not exist or not authorized`）
-- ノートブックのセッションのロールが `DETECTION_ML_ROLE` になっているか確認します（`SELECT CURRENT_ROLE()`）。
+- ノートブックのセッションのロールが `DETECTION_ML_ROLE` になっているか確認します（`SELECT CURRENT_ROLE()`）。`ACCOUNTADMIN` など別のロールで実行すると、作られた表・ビュー・モデルなどがそのロールの所有になり、`DETECTION_ML_ROLE` からは見えません。レビュー画面（Streamlit。`DETECTION_ML_ROLE` の権限で動く）や、副ロールを使えない ML 関数が `Object '...' does not exist or not authorized` で失敗するのは、この状態です。`SELECT table_schema, table_name, table_owner FROM DETECTION_ML_STUDY.INFORMATION_SCHEMA.TABLES WHERE table_owner <> 'DETECTION_ML_ROLE' AND table_schema <> 'INFORMATION_SCHEMA'` で所有者を確認できます。直すには、管理者が `setup/01_admin_setup.sql` をもう一度実行します（既存の表・ビュー・関数・モデル・Experiment・Dataset・Model Monitor・Alert・Task の所有者を `DETECTION_ML_ROLE` に移します。データは消えません）。以後は `DETECTION_ML_ROLE` で実行してください。
 - 管理者向けの設定が最後まで実行されたか確認します。`SHOW GRANTS TO ROLE DETECTION_ML_ROLE` で、データベースの OWNERSHIP、Warehouse と Compute Pool の USAGE があるはずです。権限の設計は [privileges.md](design/privileges.md) を参照してください。
 - 共有 Workspace では、アカウントのセッションポリシーが副ロール（secondary roles）を禁止しているとノートブックを実行できません。個人の Workspace を使ってください。
 
@@ -74,6 +74,16 @@ Streamlit in Snowflake では、URL のクエリパラメータのキーに `str
 - Streamlit のアプリは初回の起動に数分かかります。Snowsight の **Projects > Streamlit** から `DETECTION_ML_REVIEW_APP` を開いてください。
 - アプリは `SYSTEM_COMPUTE_POOL_CPU` で動きます。`setup/01_admin_setup.sql` がその USAGE を付与しているか確認してください。
 - アプリは所有者（`DETECTION_ML_ROLE`）の権限で動きます。別のロールのユーザーに共有する場合は、アプリへの USAGE が必要です。
+- アプリが起動しない（エラー画面のまま）場合は、アプリのコンテナのログを確認します。コンテナはアプリを初めて開いたときに作られます。
+
+  ```sql
+  SHOW SERVICES IN SCHEMA DETECTION_ML_STUDY.REVIEW;  -- managing_object_name が DETECTION_ML_REVIEW_APP の行の name を使う
+  SELECT SYSTEM$GET_SERVICE_LOGS('DETECTION_ML_STUDY.REVIEW.<name>', 0, '<name を小文字にしたもの>', 200);
+  ```
+
+  `Could not find a pyproject.toml or requirements.txt` と出る場合は、ステージ `@DETECTION_ML_STUDY.REVIEW.STREAMLIT_STAGE/app/` に `pyproject.toml` がありません（`LIST` で確認）。`uv run python scripts/setup_environment.py --skip-admin --skip-data --skip-workspaces` で作り直します（`review_app/pyproject.toml` を置いて Artifact Repository を付けます）。
+- パッケージの取得に失敗する場合は、`SHOW STREAMLITS` の `artifact_repositories` が空でないことと、`DETECTION_ML_ROLE` に `SNOWFLAKE.PYPI_REPOSITORY_USER` が付与されていることを確認します（管理者が `setup/01_admin_setup.sql` を実行していれば付与済みです）。
+- アプリを作り直す前に、旧アプリの所有者を確認します。ノートブック 05 を `ACCOUNTADMIN` で実行すると、アプリが `ACCOUNTADMIN` 所有になり、`DETECTION_ML_ROLE` では作り直せません。その場合は管理者が `DROP STREAMLIT DETECTION_ML_STUDY.REVIEW.DETECTION_ML_REVIEW_APP;` してから、`DETECTION_ML_ROLE` で作り直します。
 
 ### 06: Task、Alert、Model Monitor に関するエラー
 - Task と Alert を動かすには、アカウントの `EXECUTE TASK` と `EXECUTE ALERT` が必要です（`EXECUTE ALERT` は ACCOUNTADMIN だけが付与できます）。管理者向けの設定に含まれています。

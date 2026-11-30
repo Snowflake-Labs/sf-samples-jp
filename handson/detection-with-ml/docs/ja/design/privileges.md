@@ -19,7 +19,7 @@
 | **データベース `DETECTION_ML_STUDY` とその全スキーマ（`PUBLIC` を含む）を `DETECTION_ML_ROLE` の所有にする** | スキーマの所有者は、スキーマ内に任意のオブジェクトを作れます。このハンズオンでは表、ビュー、ステージ、モデル、Monitor、Experiment、Task、Alert、Streamlit、サービス、`ANOMALY_DETECTION`、Dataset、Code Bundle などを作るため、個別の `CREATE <種類>` より漏れを抑えられます。他の DB には権限を与えません。 |
 | **アカウント単位のオブジェクト（Warehouse、Compute Pool、EAI）は管理者が作り、必要な権限だけを付ける** | `CREATE COMPUTE POOL` と `CREATE INTEGRATION` はアカウント権限です。Warehouse と Compute Pool の所有権を渡すと、サイズやノード数を変更でき、コスト上限を外せます。 |
 | **アカウント単位の権限は必要最小限にする** | Task グラフと Alert の実行には `EXECUTE TASK` と `EXECUTE ALERT` が必要です。サーバーレスの `EXECUTE MANAGED TASK` と `EXECUTE MANAGED ALERT` は使いません。 |
-| **既定で PUBLIC に付く権限も明示する** | 組織によっては `SNOWFLAKE.CORTEX_USER`、`USE AI FUNCTIONS`、`VIEW LINEAGE` が PUBLIC から外されています。`setup/01_admin_setup.sql` はこの 3 つを明示的に付与し、環境差を減らします。Artifact Repository 用の `SNOWFLAKE.PYPI_REPOSITORY_USER` は付与しません（使う場合だけ管理者が付与します）。 |
+| **既定で PUBLIC に付く権限も明示する** | 組織によっては `SNOWFLAKE.CORTEX_USER`、`USE AI FUNCTIONS`、`VIEW LINEAGE` が PUBLIC から外されています。`setup/01_admin_setup.sql` はこの 3 つを明示的に付与し、環境差を減らします。レビュー画面（Streamlit のコンテナランタイム）が `pyproject.toml` の依存関係を取得するための `SNOWFLAKE.PYPI_REPOSITORY_USER`（Artifact Repository）も、同じ理由で明示的に付与します。 |
 | **最小権限の検証は、`DETECTION_ML_ROLE` だけを持つユーザーで行う** | Notebooks と Code Bundle は副ロール（secondary roles）を有効にして実行する場合があります。管理者ロールを持つユーザーで検証すると、その権限で通過する可能性があります。 |
 
 ---
@@ -84,7 +84,7 @@
 | アカウント | `EXECUTE TASK`、`EXECUTE ALERT` | Task グラフと Alert を実行します |
 | アカウント | `USE AI FUNCTIONS`、`VIEW LINEAGE` | Cortex AI 関数と Lineage を使います |
 | `SNOWFLAKE` データベース（任意） | `SNOWFLAKE.USAGE_VIEWER` データベースロール、または `GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE` | 07 のコストセルで `ACCOUNT_USAGE` の Experiment / AI 関数利用履歴を読む場合だけ、管理者が付与します。現在の `setup/` は付与しません。権限または履歴がなければセルは案内を表示して続行します。 |
-| データベースロール | `SNOWFLAKE.CORTEX_USER`（`SNOWFLAKE.PYPI_REPOSITORY_USER` は Artifact Repository を使う場合だけ。`setup/` では付与しない） | Cortex AI 関数と Artifact Repository（任意） |
+| データベースロール | `SNOWFLAKE.CORTEX_USER`、`SNOWFLAKE.PYPI_REPOSITORY_USER` | Cortex AI 関数、およびレビュー画面（Streamlit）の依存関係の取得（Artifact Repository） |
 
 ### 現在の初期設定
 
@@ -125,6 +125,11 @@ GRANT ROLE DETECTION_ML_ROLE TO USER IDENTIFIER($HANDSON_USER);
 GRANT OWNERSHIP ON DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON ALL SCHEMAS IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
 GRANT OWNERSHIP ON ALL STAGES IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
+-- すでにあるオブジェクトも実施者ロールの所有にそろえます（新規の環境では対象が 0 件です）。
+-- ACCOUNTADMIN でノートブックや SQL を実行して作ったオブジェクトは ACCOUNTADMIN の所有になり、`DETECTION_ML_ROLE` からは見えなくなります。
+-- レビュー画面（所有者権限で動く）や、副ロールを使えない ML 関数が「存在しないか権限がない」で失敗するのはこのためです。再実行で直ります。
+GRANT OWNERSHIP ON ALL TABLES IN DATABASE DETECTION_ML_STUDY TO ROLE DETECTION_ML_ROLE COPY CURRENT GRANTS;
+-- VIEWS / FUNCTIONS / MODELS / EXPERIMENTS / DATASETS / MODEL MONITORS / ALERTS / TASKS も同じ形です（setup/01_admin_setup.sql を参照）。
 
 GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE DETECTION_ML_WH TO ROLE DETECTION_ML_ROLE;
 GRANT USAGE, MONITOR, OPERATE ON COMPUTE POOL DETECTION_ML_POOL TO ROLE DETECTION_ML_ROLE;
@@ -132,8 +137,8 @@ GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
 
 -- パッケージ取得が必要な場合だけ、別スクリプト（setup/01a_admin_pypi_access.sql）で EAI を作成してから付与します。
 GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
--- Artifact Repository を使う場合だけ（setup/ では付与しません）。
--- GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
+-- レビュー画面（Streamlit）の依存関係を取得する Artifact Repository（組み込みの PyPI ミラー）。
+GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
 
 GRANT EXECUTE TASK ON ACCOUNT TO ROLE DETECTION_ML_ROLE;
 GRANT EXECUTE ALERT ON ACCOUNT TO ROLE DETECTION_ML_ROLE;

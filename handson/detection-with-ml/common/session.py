@@ -44,6 +44,32 @@ def local_connection_config():
     }
 
 
+PARTICIPANT_ROLE = "DETECTION_ML_ROLE"
+
+
+def role_warning(session) -> str | None:
+    """A warning if the session does not run as the participant role, else None.
+
+    Objects created under another role (typically ACCOUNTADMIN) are owned by it, and DETECTION_ML_ROLE cannot read them:
+    the review app (owner's rights) and ML functions that do not use secondary roles then fail with "does not exist or not authorized".
+    """
+    role = (session.sql("SELECT CURRENT_ROLE()").collect()[0][0] or "").upper()
+    if role == PARTICIPANT_ROLE:
+        return None
+    return i18n.t(
+        f"注意: 現在のロールは {role} です。このハンズオンは {PARTICIPANT_ROLE} で実行してください。"
+        f"別のロールで作った表・モデルなどはそのロールの所有になり、{PARTICIPANT_ROLE} で動くレビュー画面（Streamlit）や"
+        "副ロールを使えない ML 関数から「存在しないか権限がない」と見えます。"
+        f"すでに起きている場合は、管理者が setup/01_admin_setup.sql を再実行すると所有者が {PARTICIPANT_ROLE} に移ります。"
+        f"ロールを切り替えるには session.use_role('{PARTICIPANT_ROLE}') を実行してください",
+        f"Note: the current role is {role}. Run this hands-on as {PARTICIPANT_ROLE}. "
+        f"Tables, models and other objects created under another role are owned by that role, so the review app (Streamlit, running as {PARTICIPANT_ROLE}) "
+        "and ML functions that cannot use secondary roles see them as \"does not exist or not authorized\". "
+        f"If this has already happened, the administrator re-runs setup/01_admin_setup.sql to move the ownership to {PARTICIPANT_ROLE}. "
+        f"To switch the role, run session.use_role('{PARTICIPANT_ROLE}')",
+    )
+
+
 def get_session():
     from snowflake.snowpark import Session
     from snowflake.snowpark.context import get_active_session
@@ -57,4 +83,7 @@ def get_session():
             session.use_role(role)
     session.use_warehouse(WAREHOUSE)
     session.use_database(DATABASE)
+    warning = role_warning(session)
+    if warning:
+        print(warning)
     return session

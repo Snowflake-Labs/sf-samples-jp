@@ -102,7 +102,8 @@ Notebook Project は現在 Code Bundle と呼ばれます。旧 Notebook Project
 
 - Container Runtime は GA（2026-03-09）です。Python 3.11、Streamlit 1.50 以上を使い、追加の依存関係を取得する場合は EAI が必要です。アプリは所有者の権限で動き、閲覧者全員で 1 インスタンスを共有します。
 - `CREATE STREAMLIT ... FROM '@stage/...' RUNTIME_NAME = 'SYSTEM$ST_CONTAINER_RUNTIME_PY3_11' COMPUTE_POOL = ... QUERY_WAREHOUSE = ...` の SQL でデプロイできます。
-- このハンズオンのレビュー画面は追加パッケージを使わず、`SYSTEM_COMPUTE_POOL_CPU` に配置します。そのため EAI は不要です。
+- コンテナランタイムは、アプリのソースに `pyproject.toml` か `requirements.txt` が無いと、依存関係のインストールで失敗してアプリが起動しません（ログ: `Could not find a pyproject.toml or requirements.txt in the project folder`。2026-12-01 に実機で確認）。
+- このハンズオンのレビュー画面は `review_app/pyproject.toml`（`streamlit[snowflake]`）を同梱し、組み込みの PyPI ミラー（Artifact Repository `snowflake.snowpark.pypi_shared_repository`）を付けて、`SYSTEM_COMPUTE_POOL_CPU` に配置します。そのため EAI は不要です。Artifact Repository を付けるには `SNOWFLAKE.PYPI_REPOSITORY_USER` が必要です（`setup/01_admin_setup.sql` が付与します）。
 
 ### 2.8 Task グラフと Alert
 

@@ -101,7 +101,8 @@ Notebook Project objects are now called Code Bundles. The older Notebook Project
 
 - Container Runtime became GA on 2026-03-09. Use Python 3.11 and Streamlit 1.50 or higher; adding dependencies requires EAI. Apps run with owner privileges, and all viewers share one instance.
 - Deploy with SQL: `CREATE STREAMLIT ... FROM '@stage/...' RUNTIME_NAME = 'SYSTEM$ST_CONTAINER_RUNTIME_PY3_11' COMPUTE_POOL = ... QUERY_WAREHOUSE = ...`.
-- This hands-on's review app has no additional dependencies and runs on `SYSTEM_COMPUTE_POOL_CPU`; EAI is unnecessary.
+- If the app source has neither `pyproject.toml` nor `requirements.txt`, the container runtime fails while installing dependencies and the app does not start (log: `Could not find a pyproject.toml or requirements.txt in the project folder`; confirmed on a real account on 2026-12-01).
+- This hands-on's review app ships `review_app/pyproject.toml` (`streamlit[snowflake]`), attaches the built-in PyPI mirror (Artifact Repository `snowflake.snowpark.pypi_shared_repository`), and runs on `SYSTEM_COMPUTE_POOL_CPU`, so no EAI is needed. Attaching the Artifact Repository requires `SNOWFLAKE.PYPI_REPOSITORY_USER`, which `setup/01_admin_setup.sql` grants.
 
 ### 2.8 Task Graphs and Alerts
 
