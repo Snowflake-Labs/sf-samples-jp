@@ -9,11 +9,8 @@ PLAN.md
 REVIEW.md
 
 # Development records and conventions (for maintainers, not for learners)
-docs/*/design/CHANGELOG.md
-docs/*/design/notebook_conventions.md
-docs/*/design/headless_execution.md
-docs/*/design/implementation_matrix.md
-docs/*/design/data_spec.md
+docs/*/design/
+docs/*/results/
 
 # Tests and lint configuration
 tests/
@@ -43,3 +40,6 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 *.log
+
+# Local-only cost / runtime notes (not published)
+docs/*/cost.md

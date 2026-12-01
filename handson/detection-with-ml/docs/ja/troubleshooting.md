@@ -21,17 +21,16 @@
 
 ### 権限のエラー（`Insufficient privileges`、`does not exist or not authorized`）
 - ノートブックのセッションのロールが `DETECTION_ML_ROLE` になっているか確認します（`SELECT CURRENT_ROLE()`）。`ACCOUNTADMIN` など別のロールで実行すると、作られた表・ビュー・モデルなどがそのロールの所有になり、`DETECTION_ML_ROLE` からは見えません。レビュー画面（Streamlit。`DETECTION_ML_ROLE` の権限で動く）や、副ロールを使えない ML 関数が `Object '...' does not exist or not authorized` で失敗するのは、この状態です。`SELECT table_schema, table_name, table_owner FROM DETECTION_ML_STUDY.INFORMATION_SCHEMA.TABLES WHERE table_owner <> 'DETECTION_ML_ROLE' AND table_schema <> 'INFORMATION_SCHEMA'` で所有者を確認できます。直すには、管理者が `setup/01_admin_setup.sql` をもう一度実行します（既存の表・ビュー・関数・モデル・Experiment・Dataset・Model Monitor・Alert・Task の所有者を `DETECTION_ML_ROLE` に移します。データは消えません）。以後は `DETECTION_ML_ROLE` で実行してください。
-- 管理者向けの設定が最後まで実行されたか確認します。`SHOW GRANTS TO ROLE DETECTION_ML_ROLE` で、データベースの OWNERSHIP、Warehouse と Compute Pool の USAGE があるはずです。権限の設計は [privileges.md](design/privileges.md) を参照してください。
+- 管理者向けの設定が最後まで実行されたか確認します。`SHOW GRANTS TO ROLE DETECTION_ML_ROLE` で、データベースの OWNERSHIP、Warehouse と Compute Pool の USAGE があるはずです。付与される権限は `setup/01_admin_setup.sql` の「5. Privileges」を参照してください。
 - 共有 Workspace では、アカウントのセッションポリシーが副ロール（secondary roles）を禁止しているとノートブックを実行できません。個人の Workspace を使ってください（[どの Workspace を使うか](../../notebooks/ja/README.md#どの-workspace-を使うか)）。
 
 ### `pip install` が失敗する
 External Access Integration（EAI）が無い、またはノートブックの実行環境に設定していない可能性があります。ほとんどの場合、必要なパッケージはあらかじめ入っているため `pip install` は不要です。必要な場合だけ、管理者が `setup/01a_admin_pypi_access.sql` を実行し、ノートブックのサービスの設定で EAI `DETECTION_ML_PYPI_ACCESS` を有効にします。トライアルアカウントでは EAI を作れません。
 
 ### Workspace Notebook で `snowflake-ml-python` の API や引数のエラーが出る
-2026-11-19 に、Workspace ランタイム（Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0）と、ローカル FULL（Python 3.11.6、`snowflake-ml-python` 2.7.0、`xgboost` 3.2.0）の両方を検証しました。02 の V1 は Workspace ランタイムで最初に登録され、その後ローカルで再利用されたため、下流のスコアが変わりました。xgboost の版とスレッド数の寄与は分離していません。2026-12-01 の再実行では、V1 を 02 がローカル環境で新規に登録しました。
+Workspace の Container Runtime とローカル環境では、`snowflake-ml-python` や `xgboost` などの版が異なります。02 の V1 を別のランタイムで登録して再利用した場合も含め、下流のスコアが少し変わることがあります。xgboost の版とスレッド数のどちらが効くかは切り分けていません。
 - `from snowflake.ml import version; print(version.VERSION)` で版を確認します。
 - 保存済みの数値に依存する前に、対応するランタイムを使うか、依存関係の変更を検証します。
-- 正確な Workspace の検証範囲は [requirements](design/requirements.md) を確認してください。ブラウザの対話操作はこの検証に含みません。
 
 ### 保存済みの出力が Snowsight で表示されない
 ノートブックの出力は、ユーザーごとに保存されます。他のユーザーが実行して保存した出力は、自分の画面には表示されません。セルを実行して出力を作るか、GitHub 上のノートブック（保存済みの出力付き）を開いて確認してください。
@@ -42,7 +41,7 @@ External Access Integration（EAI）が無い、またはノートブックの�
 ## ML Job（モジュール 01、04a、05。06 は `RETRAIN_JOB = True` のときだけ）
 
 ### Job が `PENDING` のまま進まない
-- Compute Pool が起動中です。初回はコンテナの準備に 1〜2 分かかります。`jobs.wait()` が状態の変化を表示します。
+- Compute Pool が起動中です。初回はコンテナの準備に時間がかかります。`jobs.wait()` が状態の変化を表示します。
 - Compute Pool のノード数が足りません。ノートブックのサービスが 1 ノード、Job がもう 1 ノードを使います（モジュール 05 は 2 つの Job を同時に投入します）。`SHOW COMPUTE POOLS LIKE 'DETECTION_ML_POOL'` で `active_nodes` と `max_nodes` を確認してください。上限は `setup/01_admin_setup.sql` の `MAX_NODES`（既定は 3）です。
 - `RUN_MODE = "LIGHT"` にすると、Job を投入せずノートブックの中で実行できます。
 
@@ -61,7 +60,7 @@ External Access Integration（EAI）が無い、またはノートブックの�
 - 準備セルが `AI_COMPLETE` を 1 件呼んで、使えるかを確認します。失敗すると、原因の候補と対処が表示されます。
 - 使うモデルは、パラメータセルの `LLM_MODEL` です。アカウントのリージョンとクロスリージョン推論の設定によっては、使えないモデルがあります。`SHOW CORTEX BASE MODELS` で、使えるモデルを確認してください。`SHOW PARAMETERS LIKE 'CORTEX_ENABLED_CROSS_REGION' IN ACCOUNT` でクロスリージョンの設定を確認できます（変更はデータの処理場所に関わるため、管理者に相談してください）。
 - 権限（`USE AI FUNCTIONS`、`SNOWFLAKE.CORTEX_USER`）は `setup/01_admin_setup.sql` で付与します。
-- 詳しくは [requirements.md](design/requirements.md) を参照してください。
+- 使えるモデルとリージョンは、公式ドキュメントの [Models and regional availability for Cortex AI Functions](https://docs.snowflake.com/en/user-guide/snowflake-cortex/aisql-regional-availability) と [Cross-region inference](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cross-region-inference) を参照してください。
 - 英語の問い合わせデータ `RAW.INQUIRIES_EN` は、各 `INQUIRY_ID` のカテゴリと違反ラベルが `RAW.INQUIRIES` と同じです。英語版のノートブックは `LANG` に応じてデータとプロンプトを選択し、結果を `RESULTS.INQUIRY_JUDGEMENTS_EN` に保存します。
 
 ### 05: 再実行したら、レビューキューが作り直された（レビュー画面で入力した判定は残るか）
@@ -93,18 +92,15 @@ Streamlit in Snowflake では、URL のクエリパラメータのキーに `str
 
 ### 06: Task、Alert、Model Monitor に関するエラー
 - Task と Alert を動かすには、アカウントの `EXECUTE TASK` と `EXECUTE ALERT` が必要です（`EXECUTE ALERT` は ACCOUNTADMIN だけが付与できます）。管理者向けの設定に含まれています。
-- Model Monitor に指標が出ない場合は、監視の対象期間に注意してください。Monitor は直近の期間の集計を表示します。合成データの期間が古いと、表示されないことがあります（ノートブックの説明を参照）。返る期間は実行日で変わり、2026-12-01 の実行では 2026-10-03〜2026-10-31 の 29 日分の日次指標が返りました。
+- Model Monitor に指標が出ない場合は、監視の対象期間に注意してください。Monitor は直近の期間の集計を表示します。合成データの期間が古いと、表示されないことがあります（ノートブックの説明を参照）。返る期間は実行日で変わります。
 - ML Lineage（`SNOWFLAKE.CORE.GET_LINEAGE`）は Enterprise Edition 以上の機能です。使えない環境では、リネージのセルが「リネージを取得できませんでした」と表示して先に進みます。
 - 終了時に Task、Alert、Model Monitor が `SUSPEND` になっていることを確認してください。`SHOW TASKS IN DATABASE DETECTION_ML_STUDY` の `state` が `suspended` であればよいです。
-
-### 04a: 既存環境で画像または結果の表が無い
-2026-11-19 より前に構築した環境では、まず 00 を実行します。00 を再実行できない場合だけ、`from common import data_load; data_load.load_images(session)` と `USE DATABASE DETECTION_ML_STUDY;` を実行してから、`setup/02_tables.sql` の `RESULTS.AE_IMAGE_SCORES` と `RESULTS.AE_IMAGE_RECON_SAMPLES` のテーブル定義（ファイルの中ほどにあります）だけを実行します。旧 `FRAUD_AE`、`RESULTS.AE_SCORES`、`AE_RECON_SAMPLES` はアップグレード済み環境に残ることがありますが、teardown で削除されます。
 
 ### 07: Evaluate / Optimize が完了しない、またはコストが表示されない
 - Optimize は非同期です。状態確認セルを再実行し、完了（`COMPLETED`）を示すまで後続セルを実行しません。
 - `EXECUTE EXPERIMENT` は一度だけです。再試行には `CREATE OR REPLACE EXPERIMENT` が必要です。Dataset の `ADD VERSION` にも `IF NOT EXISTS` はないため、ノートブックの再実行手順に従います。
-- 2026-11-18/19 のこのアカウントでは、公式に出力指標として記載される `test_score` と `is_frontier` が返らなかったため、ノートブックは `DESCRIBE EXPERIMENT` の `pareto_frontier_runs` を使います。
-- `SERVERLESS_EXPERIMENT_HISTORY` と Cortex の利用履歴には遅延があります。履歴が不完全なら、コストセルだけを後から再実行します。プラットフォーム記録の時刻は米国太平洋時間（PST、UTC-8）で、計測日は JST です。
+- 公式に出力指標として記載される `test_score` と `is_frontier` が返らない場合があるため、ノートブックは `DESCRIBE EXPERIMENT` の `pareto_frontier_runs` を使います。
+- `SERVERLESS_EXPERIMENT_HISTORY` と Cortex の利用履歴には遅延があります。履歴が不完全なら、コストセルだけを後から再実行します。プラットフォーム記録の時刻は、アカウントやセッションの `TIMEZONE` 設定で表示されます。
 - 同じ条件でも Optimize の候補はばらつくため、holdout と業務指標のゲートで昇格を判定します。
 - OpenAI モデルはクロスリージョン設定によって利用できない場合があります。07 は OpenAI モデルを必要としません。
 

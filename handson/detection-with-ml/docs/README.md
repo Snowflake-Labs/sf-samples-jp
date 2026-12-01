@@ -17,6 +17,15 @@
 
 日本語の文書は `ja/` にあります。`en/` と同じ構成・ファイル名であり、各文書の冒頭には対応する英語版へのリンクがあります。
 
+### 目的別の入口
+
+| やりたいこと | 読む文書 |
+|---|---|
+| 手法と評価指標の考え方を知りたい | [手法の選び方](ja/concepts/method_selection.md)、[評価指標と閾値の決め方](ja/concepts/metrics_and_thresholds.md) |
+| 困ったとき | [トラブルシューティング](ja/troubleshooting.md) |
+
+### 文書の一覧
+
 | 文書 | 内容 |
 |---|---|
 | [手法の選び方](ja/concepts/method_selection.md) | ラベル、データ形式、業務要件からの手法選択 |
@@ -24,17 +33,22 @@
 | [Human-in-the-Loop の設計](ja/concepts/hitl_design.md) | 帯分け、ダブルチェック、レビューラベル |
 | [本番運用のチェックリスト](ja/concepts/mlops_checklist.md) | 昇格、監視、再学習、ロールバック |
 | [責任ある利用](ja/concepts/responsible_use.md) | 誤検知、公平性、個人情報、LLM の限界 |
-| [機能の提供状況と前提条件](ja/design/requirements.md) | エディション、リージョン、権限、トライアルの制約 |
-| [権限設計](ja/design/privileges.md) | 管理者と実施者の必要権限 |
 | [トラブルシューティング](ja/troubleshooting.md) | よくあるエラーと対処 |
-| [コストと所要時間](ja/cost.md) | コンピュート、実測時間、削減方法 |
-| [実行結果の要約](ja/results/summary.md) | 最終 FULL 実行の主要な数値、FULL と LIGHT の差 |
 
 環境の準備とノートブックの実行順序は、[日本語 README](../README.md)を参照してください。
 
 ## English
 
 English documents are in `en/`. They have the same structure and file names as `ja/`, and every document links to its Japanese counterpart at the top.
+
+### Where to start
+
+| What you want to do | Documents |
+|---|---|
+| Learn the approach to methods and metrics | [Method selection](en/concepts/method_selection.md), [Metrics and threshold selection](en/concepts/metrics_and_thresholds.md) |
+| Troubleshoot a problem | [Troubleshooting](en/troubleshooting.md) |
+
+### All documents
 
 | Document | Contents |
 |---|---|
@@ -43,10 +57,6 @@ English documents are in `en/`. They have the same structure and file names as `
 | [Human-in-the-Loop design](en/concepts/hitl_design.md) | Bands, double checks, and review labels |
 | [Production operations checklist](en/concepts/mlops_checklist.md) | Promotion, monitoring, retraining, and rollback |
 | [Responsible use](en/concepts/responsible_use.md) | False positives, fairness, personal information, and LLM limitations |
-| [Feature availability and prerequisites](en/design/requirements.md) | Edition, region, permissions, and trial limitations |
-| [Privilege design](en/design/privileges.md) | Required privileges for administrators and participants |
 | [Troubleshooting](en/troubleshooting.md) | Common errors and remediation |
-| [Cost and runtime](en/cost.md) | Compute, measured runtimes, and cost reduction |
-| [Execution results summary](en/results/summary.md) | Key values from the final FULL execution and FULL/LIGHT differences |
 
 For environment setup and notebook execution order, see the [English README](../README.en.md).
