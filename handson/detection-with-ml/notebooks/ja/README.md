@@ -111,11 +111,6 @@ Notebook の出力は実行した利用者ごとに表示されます。アッ�
 
 Streamlit in Snowflake の URL パラメータは `streamlit-` 接頭辞を使います。そのため `?lang=en` ではなく `?streamlit-lang=en` を使います。[Streamlit の制約](https://docs.snowflake.com/en/developer-guide/streamlit/limitations)を参照してください。Model Registry と Model Monitor の画面は、それぞれ[Models UI](https://docs.snowflake.com/en/developer-guide/snowflake-ml/model-registry/snowsight-ui)と[Model Observability](https://docs.snowflake.com/en/developer-guide/snowflake-ml/model-registry/model-observability)を参照してください。
 
-> [!NOTE]
-> 2026-11-19 より前に構築した環境で 04a の画像または画像結果の表が無い場合、まず 00 を実行します。00 を再実行できない場合だけ、`from common import data_load; data_load.load_images(session)` を実行し、`USE DATABASE DETECTION_ML_STUDY;` を実行してから、`setup/02_tables.sql` の `RESULTS.AE_IMAGE_SCORES` と `RESULTS.AE_IMAGE_RECON_SAMPLES` のテーブル定義（ファイルの中ほどにあります）だけを実行します。
->
-> 2026-11-19 より前に構築した環境で 07 の前提チェックが新着表または結果表の不足で止まる場合、まず 00 を実行します。00 を再実行できない場合だけ、Notebook の案内どおり `from common import data_load; data_load.load_inquiries_new(session)` を実行し、`USE DATABASE DETECTION_ML_STUDY;` を実行してから、`setup/02_tables.sql` 末尾の 07 用テーブル定義（`LLM_JUDGEMENTS(_EN)`、`LLM_REVIEW_QUEUE(_EN)`）だけを実行します。
-
 ## 6. 終了時にサービスと環境を停止する
 
 1. Notebook の利用を終えたら、**Connected** を開き、サービス名にマウスを置いて **Suspend** を選びます。

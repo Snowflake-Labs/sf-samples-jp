@@ -297,8 +297,6 @@ Workspace ランタイムも、`DETECTION_ML_ROLE` だけで Notebook Project �
 | [責任ある利用](docs/ja/concepts/responsible_use.md) | 誤検知、公平性、個人情報、LLM の限界 |
 | [機能の提供状況と前提条件](docs/ja/design/requirements.md) | エディション、リージョン、権限、トライアルの制約 |
 | [権限設計](docs/ja/design/privileges.md) | 管理者と実施者の必要権限 |
-| [実装方式の記録](docs/ja/design/implementation_matrix.md) | 手法ごとの実装方式と理由 |
-| [データ設計](docs/ja/design/data_spec.md) | 合成データ、ラベル、特徴量の仕様 |
 | [トラブルシューティング](docs/ja/troubleshooting.md) | よくあるエラーと対処 |
 | [コストと所要時間](docs/ja/cost.md) | コンピュート、実測時間、削減方法 |
 | [実行結果の要約](docs/ja/results/summary.md) | 最終 FULL 実行の主要な数値、FULL と LIGHT の差 |

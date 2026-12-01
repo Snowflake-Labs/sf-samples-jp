@@ -108,11 +108,6 @@ Run 00 first. `setup_environment.py` has already loaded the data, so 00 does not
 
 Streamlit in Snowflake requires the `streamlit-` prefix for URL query parameters. Use `?streamlit-lang=en`, not `?lang=en`. See [Streamlit limitations](https://docs.snowflake.com/en/developer-guide/streamlit/limitations). For Model Registry and Model Monitor screens, see the [Models UI](https://docs.snowflake.com/en/developer-guide/snowflake-ml/model-registry/snowsight-ui) and [Model Observability](https://docs.snowflake.com/en/developer-guide/snowflake-ml/model-registry/model-observability).
 
-> [!NOTE]
-> If an environment created before 2026-11-19 lacks the image or image-result tables for 04a, run 00 first. Only when 00 cannot be rerun, run `from common import data_load; data_load.load_images(session)`, run `USE DATABASE DETECTION_ML_STUDY;`, and then execute only the `RESULTS.AE_IMAGE_SCORES` and `RESULTS.AE_IMAGE_RECON_SAMPLES` table definitions in `setup/02_tables.sql` (they are in the middle of the file).
->
-> If an environment created before 2026-11-19 fails 07's prerequisite check because the new-arrival or result tables are missing, run 00 first. Only when 00 cannot be rerun, follow the notebook message: run `from common import data_load; data_load.load_inquiries_new(session)`, run `USE DATABASE DETECTION_ML_STUDY;`, and then execute only the module 07 table definitions at the end of `setup/02_tables.sql` (`LLM_JUDGEMENTS(_EN)` and `LLM_REVIEW_QUEUE(_EN)`).
-
 ## 6. Suspend services and clean up
 
 1. When you finish with a notebook, open **Connected**, hover over the service name, and select **Suspend**.

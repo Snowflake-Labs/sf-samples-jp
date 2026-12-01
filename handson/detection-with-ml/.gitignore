@@ -12,6 +12,8 @@ REVIEW.md
 docs/*/design/CHANGELOG.md
 docs/*/design/notebook_conventions.md
 docs/*/design/headless_execution.md
+docs/*/design/implementation_matrix.md
+docs/*/design/data_spec.md
 
 # Tests and lint configuration
 tests/

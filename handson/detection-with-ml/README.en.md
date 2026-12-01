@@ -294,8 +294,6 @@ Each document below links to its English version. See the Japanese README for th
 | [Responsible use](docs/en/concepts/responsible_use.md) | False positives, fairness, personal information, and LLM limitations |
 | [Feature availability and prerequisites](docs/en/design/requirements.md) | Edition, region, permissions, and trial limitations |
 | [Privilege design](docs/en/design/privileges.md) | Required privileges for administrators and participants |
-| [Implementation matrix](docs/en/design/implementation_matrix.md) | Implementation approach and rationale for each method |
-| [Data specification](docs/en/design/data_spec.md) | Specifications for synthetic data, labels, and features |
 | [Troubleshooting](docs/en/troubleshooting.md) | Common errors and remediation |
 | [Cost and runtime](docs/en/cost.md) | Compute, measured runtimes, and cost reduction |
 | [Execution results summary](docs/en/results/summary.md) | Key values from the final FULL execution and FULL/LIGHT differences |
