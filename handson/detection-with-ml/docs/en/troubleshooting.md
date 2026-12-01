@@ -28,7 +28,7 @@ Notebooks load `common/` from the project root. Both the Japanese notebooks (`no
 
 - Confirm that the Notebook session role is `DETECTION_ML_ROLE` (`SELECT CURRENT_ROLE()`). If you run as another role such as `ACCOUNTADMIN`, the tables, views, models and so on that you create are owned by that role and `DETECTION_ML_ROLE` cannot see them. This is why the review app (Streamlit, which runs with the privileges of `DETECTION_ML_ROLE`) and ML functions that cannot use secondary roles fail with `Object '...' does not exist or not authorized`. Check the owners with `SELECT table_schema, table_name, table_owner FROM DETECTION_ML_STUDY.INFORMATION_SCHEMA.TABLES WHERE table_owner <> 'DETECTION_ML_ROLE' AND table_schema <> 'INFORMATION_SCHEMA'`. To fix it, the administrator runs `setup/01_admin_setup.sql` again (it moves the owner of the existing tables, views, functions, models, Experiments, Datasets, Model Monitors, Alerts and Tasks to `DETECTION_ML_ROLE`; no data is deleted). From then on, run as `DETECTION_ML_ROLE`.
 - Confirm that the administrator setup completed. `SHOW GRANTS TO ROLE DETECTION_ML_ROLE` should show database OWNERSHIP and USAGE on the Warehouse and Compute Pool. See [privileges.md](design/privileges.md) for the permission design.
-- In a shared Workspace, a Notebook cannot run if the account session policy prohibits secondary roles. Use a personal Workspace.
+- In a shared Workspace, a Notebook cannot run if the account session policy prohibits secondary roles. Use a personal Workspace (see [Which Workspace to use](../../notebooks/en/README.md#which-workspace-to-use)).
 
 ### `pip install` fails
 
@@ -36,7 +36,7 @@ The External Access Integration (EAI) may be missing or not configured for the N
 
 ### `snowflake-ml-python` API or argument errors in a Workspace notebook
 
-P7-Z1 verified the Workspace runtime on 2026-11-19 with Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0; the local FULL runs used Python 3.11.6, `snowflake-ml-python` 2.7.0, and `xgboost` 3.2.0. Module 02 V1 was first registered in the Workspace runtime, then reused locally, which changed downstream scored results. The specific contribution of xgboost version versus thread count was not isolated.
+The Workspace runtime was verified on 2026-11-19 with Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0; the local FULL runs used Python 3.11.6, `snowflake-ml-python` 2.7.0, and `xgboost` 3.2.0. Module 02 V1 was first registered in the Workspace runtime, then reused locally, which changed downstream scored results. The specific contribution of xgboost version versus thread count was not isolated. In the 2026-12-01 re-run, module 02 registered V1 newly in the local environment.
 - Check the version with `from snowflake.ml import version; print(version.VERSION)`.
 - Use the supported runtime or validate a dependency change before relying on the saved figures.
 - See [requirements](design/requirements.md) for the exact Workspace verification scope; it does not verify interactive browser operation.
@@ -46,7 +46,7 @@ P7-Z1 verified the Workspace runtime on 2026-11-19 with Python 3.12.16, `snowfla
 Notebook outputs are stored per user. Outputs saved by another user's run do not appear on your screen. Run the cells to produce outputs, or view the notebook on GitHub (it includes saved outputs).
 
 ### Duplicate notebooks remain at `notebooks/*.ipynb` after an update
-After updating a shared Workspace, you may see both the old-layout notebooks at `notebooks/*.ipynb` and the notebooks in `notebooks/ja/` and `notebooks/en/`. By default, `sync_workspace.py` only uploads and does not delete old files (`scripts/setup_environment.py` syncs with `--prune`, so re-running it also removes them; note that re-running also recreates the result tables). Re-sync with `uv run python scripts/sync_workspace.py --workspace <DB>.<SCHEMA>.<WORKSPACE> --prune`, or delete the old files in Snowsight. Add `--dry-run` first to see only what would be uploaded and removed.
+After updating a shared Workspace, you may see both the old-layout notebooks at `notebooks/*.ipynb` and the notebooks in `notebooks/ja/` and `notebooks/en/`. By default, `sync_workspace.py` only uploads and does not delete old files (`scripts/setup_environment.py` syncs with `--prune`, so re-running it also removes them; note that the data stage stops when data already exists, so add `--skip-data`, or `--confirm-reset` only when recreating is fine). Re-sync with `uv run python scripts/sync_workspace.py --workspace <DB>.<SCHEMA>.<WORKSPACE> --prune`, or delete the old files in Snowsight. Add `--dry-run` first to see only what would be uploaded and removed.
 
 ## ML Jobs (modules 01, 04a, and 05; 06 only when `RETRAIN_JOB = True`)
 
@@ -78,9 +78,17 @@ The first execution assigns the `PRODUCTION` alias to `V1` of `FRAUD_XGB`. For s
 - See [requirements.md](design/requirements.md) for details.
 - English data is available in `RAW.INQUIRIES_EN`, with the same categories for each `INQUIRY_ID`; English Notebooks use `LANG` to select data and prompts, writing results to `RESULTS.INQUIRY_JUDGEMENTS_EN`.
 
-### 05: Review decisions entered in the application disappeared after re-running
+### 05: The review queue was recreated after re-running (do decisions entered in the application remain?)
 
-Module 05 recreates `REVIEW.QUEUE` and `REVIEW.DECISIONS` with `TRUNCATE`. Re-running removes decisions entered through the review application.
+The queue cell of module 05 deletes all rows of `REVIEW.QUEUE` and rebuilds it (`TRUNCATE`). `REVIEW.DECISIONS`, which includes the decisions entered in the review application, is not deleted by default; it is deleted only when the parameter `RESET_DECISIONS = True`. Decisions entered in the application are used for the confirmed labels together with the scenario decisions. To reproduce only the scenario, set `RESET_DECISIONS = True` and run again from that cell (decisions entered in the application are also deleted).
+
+### 05: In the review application, a second review is refused as the "same reviewer", or everybody is recorded under the same name
+
+The review application runs with owner's rights, so SQL `CURRENT_USER()` returns the app owner no matter who is using it. The application therefore records the reviewer by the Streamlit `st.user` user name (or the email address if there is no user name). Only when no name can be read from `st.user` (for example in a local run) does it fall back to `CURRENT_USER()` and show a warning that everybody gets the same name. In that state a second review is refused. To try the double check and the manager decision, sign in as different users.
+
+### 05: The manager's final decision cannot be recorded, or anybody can record it
+
+The third, final decision can be recorded only by users registered in the table `REVIEW.MANAGERS` (column `USER_NAME`); other users are refused. While the table is empty, the allow-list counts as not configured, so anybody can record the decision and the screen shows a warning (for trying it alone while learning). Register the same string that the screen shows as the reviewer name, for example `INSERT INTO DETECTION_ML_STUDY.REVIEW.MANAGERS VALUES ('<user_name>');`.
 
 ### 05: Use `?streamlit-lang=en` to switch the review application to English (`?lang=en` does not work)
 
@@ -105,12 +113,12 @@ Streamlit in Snowflake prefixes query-parameter keys with `streamlit-`. Append `
 ### 06: Task, Alert, or Model Monitor errors
 
 - Running Tasks and Alerts requires account `EXECUTE TASK` and `EXECUTE ALERT` privileges (`EXECUTE ALERT` can only be granted by ACCOUNTADMIN). The administrator setup includes these grants.
-- If Model Monitor does not show metrics, check the monitoring target period. It displays aggregates for recent periods. Synthetic data may not appear when its period is too old; see the Notebook explanation.
+- If Model Monitor does not show metrics, check the monitoring target period. It displays aggregates for recent periods. Synthetic data may not appear when its period is too old; see the Notebook explanation. The returned period changes with the run date: the 2026-12-01 run returned daily metrics for 29 days, 2026-10-03 to 2026-10-31.
 - ML Lineage (`SNOWFLAKE.CORE.GET_LINEAGE`) requires Enterprise Edition or higher. Where unavailable, the lineage cell displays “Could not retrieve lineage” and continues.
 - At completion, confirm that Tasks, Alerts, and Model Monitor are `SUSPEND`ed. The `state` shown by `SHOW TASKS IN DATABASE DETECTION_ML_STUDY` should be `suspended`.
 
 ### 04a: Image or result tables are absent in an existing environment
-For an environment created before 2026-11-19, run 00 first. Only when 00 cannot be rerun, run `from common import data_load; data_load.load_images(session)`, then execute the `AE_IMAGE_*` table definitions at the end of `setup/02_tables.sql`. Earlier `FRAUD_AE`, `RESULTS.AE_SCORES`, and `AE_RECON_SAMPLES` objects can remain in upgraded environments; teardown removes them.
+For an environment created before 2026-11-19, run 00 first. Only when 00 cannot be rerun, run `from common import data_load; data_load.load_images(session)`, run `USE DATABASE DETECTION_ML_STUDY;`, and then execute only the `RESULTS.AE_IMAGE_SCORES` and `RESULTS.AE_IMAGE_RECON_SAMPLES` table definitions in `setup/02_tables.sql` (they are in the middle of the file). Earlier `FRAUD_AE`, `RESULTS.AE_SCORES`, and `AE_RECON_SAMPLES` objects can remain in upgraded environments; teardown removes them.
 
 ### 07: Evaluate / Optimize does not complete, or cost is missing
 - Optimize is asynchronous. Rerun the status cell and do not run the following cells until it reports completion (`COMPLETED`).
@@ -130,3 +138,6 @@ Follow the 07 prerequisite message: run 00 first. Only when 00 cannot be rerun, 
 - A Workspace Notebook service continues to run until its default 24-hour idle timeout even without interaction, and the Compute Pool accrues charges during that time. Stop the service after use. You can choose a shorter timeout when creating a service.
 - Check for running Tasks or Alerts with `SHOW TASKS` and `SHOW ALERTS`.
 - When finished, run [1 Stop / 停止] in `setup/99_teardown.sql`. To remove the environment completely, run through [3 Delete / 削除].
+
+### Cleanup: choose a Warehouse other than `DETECTION_ML_WH` before [3 Delete / 削除]
+Block [3 Delete / 削除] of `setup/99_teardown.sql` first checks the mark (`DETECTION_ML_HANDSON` in the comment) of every target (database, Compute Pool, EAI, role, and Warehouse) and stops without deleting anything if one of them lacks it. When the check passes, it deletes the database, the Compute Pool, the EAI, the role, and finally the Warehouse `DETECTION_ML_WH`. The block reads the results of `SHOW` with `RESULT_SCAN`, so it needs a Warehouse. Before you run it, select a Warehouse other than `DETECTION_ML_WH` in the Snowsight worksheet (for example `COMPUTE_WH` or any other existing Warehouse you can use). If `DETECTION_ML_WH` stays selected, that Warehouse is dropped inside the same block. If it stops because a mark is missing, check the targets with the `SHOW` statements in [2 Check / 確認].

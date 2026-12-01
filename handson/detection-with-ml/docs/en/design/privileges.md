@@ -7,8 +7,8 @@
 This document describes the privilege design for running the hands-on with the dedicated `DETECTION_ML_ROLE`.
 It separates administrator bootstrap work from the least privileges granted to the learner role. For the actual grants, see `setup/01_admin_setup.sql`.
 
-- Created: 2026-11-10. See [`requirements.md`](requirements.md) for supporting official documentation.
-- Verify GRANT statements and least-privilege execution in your environment.
+- Created: 2026-11-10. Last confirmed: 2026-12-01 (00 through 07 completed in both Japanese and English with only `DETECTION_ML_ROLE`). See [`requirements.md`](requirements.md) for supporting official documentation.
+- In another account, environment differences such as session policies apply, so verify the GRANT statements and least-privilege execution there.
 
 ---
 
@@ -46,7 +46,7 @@ It separates administrator bootstrap work from the least privileges granted to t
 | 07 LLMOps | Create and run AI functions, Datasets, and Evaluate / Optimize Experiments | Schema OWNERSHIP (including `CREATE FUNCTION` / `CREATE DATASET` / `CREATE EXPERIMENT`), `SNOWFLAKE.CORTEX_USER`, and `USE AI FUNCTIONS`. Organizations with model RBAC also need application roles for `llama3.1-8b`, `claude-haiku-4-5`, and `claude-sonnet-4-6`. | AI Function Evaluation and Optimization |
 | Optional headless execution | `CREATE CODE BUNDLE`, `EXECUTE CODE BUNDLE` | `CREATE CODE BUNDLE` on schema; Code Bundle USAGE; warehouse USAGE and MONITOR; Compute Pool and EAI USAGE | Consult the current official Code Bundle documentation |
 
-Whether schema OWNERSHIP alone permits creation of `ANOMALY_DETECTION`, `MODEL MONITOR`, `EXPERIMENT`, and `CODE BUNDLE` is based on general principles. Verify it in the account you use.
+That schema OWNERSHIP alone permits creation of `ANOMALY_DETECTION`, `MODEL MONITOR`, and `EXPERIMENT` was confirmed on 2026-11-19, when 00 through 07 completed with `DETECTION_ML_ROLE` (local Jupyter FULL runs; `CODE BUNDLE` also worked in headless execution). Environment differences can apply in another account, so verify it in the account you use.
 
 ---
 
@@ -107,8 +107,10 @@ The `DETECTION_ML_POOL` Compute Pool has `MAX_NODES = 3`. Streamlit is deployed 
 
 | Option | Required privilege | Benefit | Caveat |
 |---|---|---|---|
-| **Personal Workspace (recommended)** | No additional privilege (Compute Pool and warehouse USAGE) | Not affected by session policies that restrict secondary roles. The learner can deploy Streamlit personally. | Files cannot be shared directly with others. |
-| Shared Workspace (optional) | OWNERSHIP on the schema with the Workspace, or USAGE plus `CREATE WORKSPACE`. Recipients need database USAGE and Workspace READ / WRITE. | Can distribute the same files to multiple learners. | A session policy that prohibits secondary roles prevents notebook execution. Only the Workspace owner role can deploy Streamlit. `COMMIT`, upload, and deletion are immediately shared. |
+| **Personal Workspace** (manual setup; use it to avoid secondary-role restrictions) | No additional privilege (Compute Pool and warehouse USAGE) | Not affected by session policies that restrict secondary roles. The learner can deploy Streamlit personally. | Files cannot be shared directly with others. |
+| Shared Workspace (default of the one-command setup) | OWNERSHIP on the schema with the Workspace, or USAGE plus `CREATE WORKSPACE`. Recipients need database USAGE and Workspace READ / WRITE. | Can distribute the same files to multiple learners. | A session policy that prohibits secondary roles prevents notebook execution. Only the Workspace owner role can deploy Streamlit. `COMMIT`, upload, and deletion are immediately shared. |
+
+How to choose and the Publish caution are described in [notebooks/en/README.md](../../../notebooks/en/README.md#which-workspace-to-use).
 
 ---
 
@@ -136,7 +138,7 @@ GRANT USAGE, MONITOR, OPERATE ON COMPUTE POOL DETECTION_ML_POOL TO ROLE DETECTIO
 GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
 
 -- Create EAI in a separate script (setup/01a_admin_pypi_access.sql) and grant it only when package retrieval is required.
-GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
+-- GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
 -- Artifact Repository (built-in PyPI mirror) for the dependencies of the review app (Streamlit).
 GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
 

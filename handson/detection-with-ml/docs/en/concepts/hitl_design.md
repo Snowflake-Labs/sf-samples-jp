@@ -15,7 +15,7 @@
 | [02 Supervised fraud detection](../../../notebooks/en/02_fraud_detection.ipynb) | Fraud risk scores that become review-queue inputs |
 | [03 Metrics and thresholds](../../../notebooks/en/03_metrics_and_threshold.ipynb) | Comparing alert volume and thresholds |
 | [04b LLM compliance detection](../../../notebooks/en/04b_llm_compliance.ipynb) | Using LLM explanations as supporting information |
-| [05 Human-in-the-Loop](../../../notebooks/en/05_human_in_the_loop.ipynb) | Three bands, review, Active Learning, retraining |
+| [05 Human-in-the-Loop](../../../notebooks/en/05_human_in_the_loop.ipynb) | Three bands, review, prioritization (triage), retraining |
 | [06 MLOps](../../../notebooks/en/06_mlops.ipynb) | Retraining and promotion using reviewed labels |
 
 ## What Is Human-in-the-Loop?
@@ -63,6 +63,11 @@ For candidates with high importance or likely disagreement, request review by an
 
 Document whether double checks apply, their conditions, the final decision maker, and hold deadlines. Check review consistency regularly; do not ignore variation in decisions for the same type of case.
 
+The review application in this hands-on (`review_app/`) implements this as follows.
+
+- **Identifying the reviewer:** The person using the screen is recorded by the Streamlit `st.user` user name (or the email address if there is no user name). In an app that runs with owner's rights, `CURRENT_USER()` returns the same value (the app owner) for everybody, so it is not used. Only when no name can be read from `st.user` (for example in a local run) does the app fall back to `CURRENT_USER()` and show a warning that everybody gets the same name. In that case a second review is refused as coming from the same reviewer.
+- **Manager allow-list:** The third, final (manager) decision can be recorded only by users registered in the table `REVIEW.MANAGERS` (column `USER_NAME`). When the table is empty, the allow-list counts as not configured: any third reviewer can record the decision, and the screen shows a warning (a setting for trying it alone while learning; always register managers in practice). Register the same string that the screen shows as the reviewer name. Example: `INSERT INTO DETECTION_ML_STUDY.REVIEW.MANAGERS VALUES ('<user_name>');`
+
 ## Information to Display in the Review Application
 
 Show reviewers the minimum evidence required for a decision. Do not display unnecessary personal information or information that steers the outcome.
@@ -75,9 +80,14 @@ Show reviewers the minimum evidence required for a decision. Do not display unne
 
 An LLM explanation is supporting information that can reduce oversights. Do not regard its wording as valid evidence itself; return to the original data and business rules to verify it.
 
-## Prioritization with Active Learning
+## Prioritization (Triage) and Active Learning
 
-Active Learning is an approach that has people label candidates likely to help the next learning cycle. It does not mean viewing only high-score cases.
+There are two ideas with different goals for deciding which candidates people check first.
+
+- **Prioritization (triage):** Review in the order that is least likely to miss fraud within a limited review capacity. The `PRIORITY` of module 05 is this. It is "a value that grows as the score gets closer to the HIGH boundary (`τ_h`) x 0.8 + the percentile of the transaction amount x 0.2". In MID this is effectively the order of higher score first, with a small bonus for the amount. It is not the degree to which the model is unsure (uncertainty).
+- **Active Learning:** Have people label first the candidates that help the next training the most. This hands-on does not demonstrate it. What module 05 compares is only how much fraud can be found within the review capacity; it does not measure whether the chosen labels improve the model.
+
+Examples of candidates to prioritize when you introduce Active Learning in practice follow. It does not mean viewing only high-score cases.
 
 | Candidate to prioritize | Goal |
 |---|---|

@@ -14,7 +14,7 @@ Using synthetic data, this hands-on implements anomaly detection, fraud detectio
 
 Author: [@sfc-gh-yshibui](https://github.com/sfc-gh-yshibui)
 
-This document is based on information available as of November 2026. Existing modules were verified on 2026-11-10 and 2026-11-17; 04a and 07 were verified in both Japanese and English on 2026-11-19. Feature availability, pricing, and available models can change. Before use, review the [Snowflake official documentation](https://docs.snowflake.com/) and [feature availability and prerequisites](docs/en/design/requirements.md).
+This document is based on information available as of November 2026. The environment was rebuilt on 2026-12-01, and modules 00 through 07 were verified with local Jupyter FULL runs in both Japanese and English (the Workspace headless execution was verified on 2026-11-19; see Validation Status). Feature availability, pricing, and available models can change. Before use, review the [Snowflake official documentation](https://docs.snowflake.com/) and [feature availability and prerequisites](docs/en/design/requirements.md).
 
 ## Languages
 
@@ -49,7 +49,8 @@ This hands-on assumes basic SQL and basic Python sufficient to read pandas code.
 | Trial account | The workflow may not complete as-is. External Access Integration (EAI) cannot be used, and AI features are disabled until a credit card is registered. Availability of Compute Pool, Notebooks in Workspaces, ML Jobs, and Artifact Repository is unverified. |
 | Administrator | `ACCOUNTADMIN`, or an equivalent role, is required only for initial setup. It configures the role, Compute Pool, EAI, `EXECUTE TASK`, and `EXECUTE ALERT`. |
 | Participant | Use the `DETECTION_ML_ROLE` created by the administrator. In a personal account, one person can serve as both administrator and participant. |
-| Workspace | A personal Workspace is recommended. In a shared Workspace, notebooks cannot run when the session policy prohibits secondary roles. |
+| Local environment (optional) | Python 3.11 only (`requires-python` in `pyproject.toml` is `>=3.11,<3.12`; Python 3.12 resolves other numpy and xgboost versions than `uv.lock`, so it was not verified). uv obtains Python. |
+| Workspace | The one-command setup creates shared Workspaces for the Japanese and English notebooks. The manual setup uses a personal Workspace. The differences, the Publish caution, and the limitation caused by session policies that prohibit secondary roles are described in one place: [notebooks/en/README.md](notebooks/en/README.md#which-workspace-to-use). |
 | Models and packages | Module 07 uses `llama3.1-8b`, `claude-haiku-4-5`, and `claude-sonnet-4-6` as the model that produces improvement proposals (reflection model). Check cross-region configuration and Model RBAC. OpenAI models are not required and were unavailable in the verified account's cross-region configuration. Add packages through EAI or Artifact Repository only when they are not already available in Container Runtime. |
 
 Workspace `.ipynb` files run with Container Runtime and a Compute Pool. The default idle timeout for a Notebook service is 24 hours. Choose a short timeout when creating the service and stop it after use. See [requirements.md](docs/en/design/requirements.md) and [privileges.md](docs/en/design/privileges.md) for details.
@@ -75,29 +76,29 @@ flowchart LR
 
 Run `notebooks/en/00_setup_data.ipynb` first (the Japanese version is `notebooks/ja/00_setup_data.ipynb`). Modules 01, 04a, 04b, and 07 can be run independently after 00; 07 is recommended after 04b. Module 03 uses the scores created by 02, 05 uses the scores from 02, and 06 uses the results from 02 and 05.
 
-| Module | Theme | Subject | Snowflake features used | Estimated runtime (FULL / LIGHT) | English | 日本語 |
+| Module | Theme | Subject | Snowflake features used | Estimated runtime (FULL, Japanese / English notebooks) | English | 日本語 |
 |---|---|---|---|---|---|---|
-| 00 | Data preparation | Synthetic data for usage, payments, and inquiries | Warehouse, Snowpark | 36 seconds / 39 seconds* | [`notebooks/en/00_setup_data.ipynb`](notebooks/en/00_setup_data.ipynb) | [`notebooks/ja/00_setup_data.ipynb`](notebooks/ja/00_setup_data.ipynb) |
-| 01 | Unsupervised anomaly detection | Anomalies in daily usage | `SNOWFLAKE.ML.ANOMALY_DETECTION`, Z-score, Isolation Forest, LOF, ML Jobs | 237 seconds / 95 seconds | [`notebooks/en/01_anomaly_detection.ipynb`](notebooks/en/01_anomaly_detection.ipynb) | [`notebooks/ja/01_anomaly_detection.ipynb`](notebooks/ja/01_anomaly_detection.ipynb) |
-| 02 | Supervised fraud detection | Card-payment fraud risk | XGBoost, Model Registry, SQL batch inference | 77 seconds / 96 seconds | [`notebooks/en/02_fraud_detection.ipynb`](notebooks/en/02_fraud_detection.ipynb) | [`notebooks/ja/02_fraud_detection.ipynb`](notebooks/ja/02_fraud_detection.ipynb) |
-| 03 | Metrics and thresholds | Risk scores from 02 | SQL aggregation, metric functions | 9 seconds / 7 seconds | [`notebooks/en/03_metrics_and_threshold.ipynb`](notebooks/en/03_metrics_and_threshold.ipynb) | [`notebooks/ja/03_metrics_and_threshold.ipynb`](notebooks/ja/03_metrics_and_threshold.ipynb) |
-| 04a | AutoEncoder | Product-image surface anomalies | PyTorch, ML Jobs, Model Registry | 109 seconds / 53 seconds | [`notebooks/en/04a_autoencoder.ipynb`](notebooks/en/04a_autoencoder.ipynb) | [`notebooks/ja/04a_autoencoder.ipynb`](notebooks/ja/04a_autoencoder.ipynb) |
-| 04b | LLM compliance classification | Japanese / English inquiry text | `AI_FILTER`, `AI_CLASSIFY`, `AI_COMPLETE`, `AI_COUNT_TOKENS` | 55 seconds / 64 seconds | [`notebooks/en/04b_llm_compliance.ipynb`](notebooks/en/04b_llm_compliance.ipynb) | [`notebooks/ja/04b_llm_compliance.ipynb`](notebooks/ja/04b_llm_compliance.ipynb) |
-| 05 | Human-in-the-Loop | Review queue and retraining | SQL, Streamlit in Snowflake, ML Jobs | 259 seconds / 124 seconds | [`notebooks/en/05_human_in_the_loop.ipynb`](notebooks/en/05_human_in_the_loop.ipynb) | [`notebooks/ja/05_human_in_the_loop.ipynb`](notebooks/ja/05_human_in_the_loop.ipynb) |
-| 06 | MLOps | Continuous operation of a fraud detection model | Feature Store, Experiment Tracking, Model Registry, Task, Model Monitor, Alert, ML Lineage | 309 seconds / 287 seconds | [`notebooks/en/06_mlops.ipynb`](notebooks/en/06_mlops.ipynb) | [`notebooks/ja/06_mlops.ipynb`](notebooks/ja/06_mlops.ipynb) |
-| 07 | LLMOps | Evaluate, improve, promote, and roll back inquiry judgement | AI functions, Datasets, AI Function Evaluation / Optimization, Experiments | 387 seconds / 301 seconds | [`notebooks/en/07_llmops.ipynb`](notebooks/en/07_llmops.ipynb) | [`notebooks/ja/07_llmops.ipynb`](notebooks/ja/07_llmops.ipynb) |
+| 00 | Data preparation | Synthetic data for usage, payments, and inquiries | Warehouse, Snowpark | 56 s / 57 s | [`notebooks/en/00_setup_data.ipynb`](notebooks/en/00_setup_data.ipynb) | [`notebooks/ja/00_setup_data.ipynb`](notebooks/ja/00_setup_data.ipynb) |
+| 01 | Unsupervised anomaly detection | Anomalies in daily usage | `SNOWFLAKE.ML.ANOMALY_DETECTION`, Z-score, Isolation Forest, LOF, ML Jobs | 258 s / 248 s | [`notebooks/en/01_anomaly_detection.ipynb`](notebooks/en/01_anomaly_detection.ipynb) | [`notebooks/ja/01_anomaly_detection.ipynb`](notebooks/ja/01_anomaly_detection.ipynb) |
+| 02 | Supervised fraud detection | Card-payment fraud risk | XGBoost, Model Registry, SQL batch inference | 80 s / 94 s | [`notebooks/en/02_fraud_detection.ipynb`](notebooks/en/02_fraud_detection.ipynb) | [`notebooks/ja/02_fraud_detection.ipynb`](notebooks/ja/02_fraud_detection.ipynb) |
+| 03 | Metrics and thresholds | Risk scores from 02 | SQL aggregation, metric functions | 7 s / 7 s | [`notebooks/en/03_metrics_and_threshold.ipynb`](notebooks/en/03_metrics_and_threshold.ipynb) | [`notebooks/ja/03_metrics_and_threshold.ipynb`](notebooks/ja/03_metrics_and_threshold.ipynb) |
+| 04a | AutoEncoder | Product-image surface anomalies | PyTorch, ML Jobs, Model Registry | 125 s / 124 s | [`notebooks/en/04a_autoencoder.ipynb`](notebooks/en/04a_autoencoder.ipynb) | [`notebooks/ja/04a_autoencoder.ipynb`](notebooks/ja/04a_autoencoder.ipynb) |
+| 04b | LLM compliance classification | Japanese / English inquiry text | `AI_FILTER`, `AI_CLASSIFY`, `AI_COMPLETE`, `AI_COUNT_TOKENS` | 59 s / 48 s | [`notebooks/en/04b_llm_compliance.ipynb`](notebooks/en/04b_llm_compliance.ipynb) | [`notebooks/ja/04b_llm_compliance.ipynb`](notebooks/ja/04b_llm_compliance.ipynb) |
+| 05 | Human-in-the-Loop | Review queue and retraining | SQL, Streamlit in Snowflake, ML Jobs | 262 s / 183 s | [`notebooks/en/05_human_in_the_loop.ipynb`](notebooks/en/05_human_in_the_loop.ipynb) | [`notebooks/ja/05_human_in_the_loop.ipynb`](notebooks/ja/05_human_in_the_loop.ipynb) |
+| 06 | MLOps | Continuous operation of a fraud detection model | Feature Store, Experiment Tracking, Model Registry, Task, Model Monitor, Alert, ML Lineage | 355 s / 290 s | [`notebooks/en/06_mlops.ipynb`](notebooks/en/06_mlops.ipynb) | [`notebooks/ja/06_mlops.ipynb`](notebooks/ja/06_mlops.ipynb) |
+| 07 | LLMOps | Evaluate, improve, promote, and roll back inquiry judgement | AI functions, Datasets, AI Function Evaluation / Optimization, Experiments | 393 s / 354 s | [`notebooks/en/07_llmops.ipynb`](notebooks/en/07_llmops.ipynb) | [`notebooks/ja/07_llmops.ipynb`](notebooks/ja/07_llmops.ipynb) |
 | 99 | Cleanup | Stop and remove created resources | SQL | Run after checking the target resources | [`setup/99_teardown.sql`](setup/99_teardown.sql) | [`setup/99_teardown.sql`](setup/99_teardown.sql) |
 
-The table shows historical 2026-11-10 `CPU_X64_S` measurements (04a was the earlier tabular version) and reviewed measurements for 04a and 07. *Module 00 was measured before Phase 7 and does not include the subsequently added image and new-arrival generation.
+The runtimes are whole-notebook values measured in FULL runs of the Japanese and English notebooks, each executed from local Jupyter on 2026-12-01 in a fresh `CPU_X64_M` environment (Python 3.11.6, `snowflake-ml-python` 2.7.0, and `xgboost` 3.2.0). They include ML Job cold starts and can vary by tens of seconds between runs. The runtime of 07 varies with the result of the Optimize search, which differs from run to run. The values are the same as section 3.1 of [cost and runtime](docs/en/cost.md).
 
-| 2026-11-19 `CPU_X64_M` FULL | 00 | 01 | 02 | 03 | 04a | 04b | 05 | 06 | 07 |
+The FULL durations in seconds from headless execution in a Snowsight Workspace (`RUNTIME 'V3-CPU-PY3.12'`) were as follows (2026-11-19; they include container start; Japanese 00-07 were run, and English only 04a, 04b, and 07; not run again in the 2026-12-01 re-run).
+
+| Workspace headless (FULL) | 00 | 01 | 02 | 03 | 04a | 04b | 05 | 06 | 07 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Japanese local | 52 s | 241 s | 63 s | 6 s | 109 s | 52 s | 199 s | 283 s | 349 s |
-| English local | 54 s | 180 s | 64 s | 6 s | 124 s | 50 s | 199 s | 281 s | 361 s |
-| Japanese Workspace headless | 235 s | 352 s | 205 s | 107 s | 214 s | 143 s | 306 s | 432 s | 480 s |
-| English Workspace headless | Not run | Not run | Not run | Not run | 225 s | 138 s | Not run | Not run | 505 s |
+| Japanese notebooks | 235 s | 352 s | 205 s | 107 s | 214 s | 143 s | 306 s | 432 s | 480 s |
+| English notebooks | Not run | Not run | Not run | Not run | 225 s | 138 s | Not run | Not run | 505 s |
 
-`RUN_MODE` exists in 01, 04a, 04b, 05, and 07. In 07, `LIGHT` reduces candidate models and evaluation records; Optimize remains asynchronous, and its status cell can be rerun. Modules 00, 02, 03, and 06 have no `RUN_MODE` and always run the same processing (including the Task graph in 06). LIGHT was not remeasured on 2026-11-19, so earlier LIGHT values are not directly compared with the latest FULL values. See [cost and runtime](docs/en/cost.md) for details.
+`RUN_MODE` exists in 01, 04a, 04b, 05, and 07. In 07, `LIGHT` reduces candidate models and evaluation records; Optimize remains asynchronous, and its status cell can be rerun. Modules 00, 02, 03, and 06 have no `RUN_MODE` and always run the same processing (including the Task graph in 06). `LIGHT` was not measured in the 2026-12-01 re-run. For the `LIGHT` values measured on 2026-11-10 (04a was the earlier tabular version, and 07 was not measured), see section 2 of [cost and runtime](docs/en/cost.md).
 
 ## Setup
 
@@ -112,9 +113,11 @@ cd sf-samples-jp/handson/detection-with-ml
 
 ### Recommended for administrators: one-command setup
 
-`scripts/setup_environment.py` performs Steps 2 and 3 in one command. It runs the admin SQL, generates and loads the data, creates and uploads (commits) the shared Japanese and English Workspaces, and deploys the review app. No objects are dropped when you run it again, but a re-run resets the following. Files in the Workspaces under the synced folders that are not in the repository are removed (prune; disable with `--no-prune`), and files that exist in the repository are overwritten. `RAW`, `FEATURES`, and the `RESULTS`, `REVIEW`, and `MONITORING` tables are recreated (skip with `--skip-data`). If learners are already using the environment, add `--skip-data --no-prune`.
+`scripts/setup_environment.py` performs Steps 2 and 3 in one command. It runs the admin SQL, generates and loads the data, creates and uploads (commits) the shared Japanese and English Workspaces, and deploys the review app. No objects are dropped when you run it again, but a re-run changes the following. Files in the Workspaces under the synced folders that are not in the repository are removed (prune; disable with `--no-prune`), and files that exist in the repository are overwritten.
 
-Prerequisites: the repository is obtained, and `uv sync` and key-pair authentication (a connection in `connections.toml` and a private key) are configured as in [Step 5](#step-5-run-locally-optional-for-developers). The connecting user can use `ACCOUNTADMIN`, and an existing Warehouse (for example `COMPUTE_WH`) is available for the conflict check of the admin SQL.
+The data stage (`RAW`, `FEATURES`, and the result, review, and monitoring tables) is not rebuilt when the data is already complete (the expected row counts) and the result tables have no rows; it is only checked. It stops when results of other modules (`RESULTS.FRAUD_SCORES`, `RESULTS.INQUIRY_JUDGEMENTS(_EN)`) are present. Add `--confirm-reset` only when it is fine to recreate them on a re-run, or skip the stage with `--skip-data`. With `--confirm-reset`, `RAW` and `FEATURES` are recreated with the same data (random seed 42). Of `RESULTS`, `REVIEW`, and `MONITORING`, only the objects that [`setup/02_tables.sql`](setup/02_tables.sql) creates with `CREATE OR REPLACE` are recreated: the fraud scores `RESULTS.FRAUD_SCORES`, the 04b judgements `RESULTS.INQUIRY_JUDGEMENTS(_EN)`, and the view `REVIEW.LABELS`. Tables created with `CREATE TABLE IF NOT EXISTS` keep their contents: the review queue and review decisions, the inference log, the metric history, the promotion log, `RESULTS.AE_IMAGE_*` for 04a, and the tables for 07. Run the modules from 02 onward again so that they match the recreated result tables. To reset everything and start over, delete the environment with `setup/99_teardown.sql` first. If learners are already using the environment, add `--skip-data --no-prune`.
+
+Prerequisites: the repository is obtained, and the steps in [Authentication](#authentication) are done (installing uv, creating and registering a key pair, and defining a connection in `connections.toml`). The connecting user can use `ACCOUNTADMIN`, and an existing Warehouse (for example `COMPUTE_WH`) is available for the conflict check of the admin SQL.
 
 ```bash
 uv sync
@@ -129,6 +132,11 @@ uv run python scripts/setup_environment.py --admin-warehouse <warehouse>        
 | `--lang ja\|en\|both` | Shared Workspaces to create. Default `both` (`DETECTION_ML_STUDY.PUBLIC.DETECTION_ML_JA` and `DETECTION_ML_EN`). Rename them with `--workspace-ja` and `--workspace-en`. |
 | `--with-pypi` | Also runs `setup/01a_admin_pypi_access.sql` (only when additional packages must come from PyPI). |
 | `--skip-admin`, `--skip-data`, `--skip-workspaces`, `--skip-app` | Skip the corresponding stage. |
+| `--admin-warehouse <warehouse>` | An existing Warehouse used for the conflict check of the admin SQL. If omitted, the environment variable `SNOWFLAKE_WAREHOUSE` is used. Not needed with `--skip-admin` or `--dry-run`. |
+| `--dry-run` | Prints the plan only and does not connect to Snowflake. |
+| `--confirm-reset` | Allows the data stage to recreate the data even when result tables hold rows of other modules (the default is to stop; when the data is complete and the result tables are empty, the stage only checks the data even without this option). `RAW` and `FEATURES` are recreated and the rows of the `CREATE OR REPLACE` result tables are erased. |
+| `--no-prune` | Does not remove files that are not in the repository from the Workspaces (the default removes them). |
+| `--force` | Syncs a Workspace even if it has unpublished changes (a live version, that is, someone's work in progress). By default the sync stops and the command exits with code 2 when unpublished changes exist. Work in progress can be published or removed, so use it only when you are sure. |
 | `--admin-role`, `--role` | Initial role of the session that runs the admin SQL (default `ACCOUNTADMIN`) and the participant role (default `DETECTION_ML_ROLE`). The admin SQL runs `USE ROLE ACCOUNTADMIN` itself, so `ACCOUNTADMIN` is required; `--admin-role` cannot select a different role for it. The participant stages run as `DETECTION_ML_ROLE`, so it also owns the Workspaces. |
 
 When it finishes, it prints, for each Workspace, the file to open first and its Snowsight URL (the URL format is not documented, so it is best effort; if it does not open, use **Share » Copy URL** on a file in the Workspace. The URL is only printed, never written to a file). `--dry-run` does not need `--admin-warehouse`. Participants open the Workspace in Snowsight and follow [`notebooks/en/README.md`](notebooks/en/README.md) (English) or [`notebooks/ja/README.md`](notebooks/ja/README.md) (Japanese). Besides the notebooks, the Workspace also contains `README.md`, `README.en.md`, and `docs/`.
@@ -150,7 +158,7 @@ Only when packages must be obtained from PyPI, the administrator also runs `setu
 ### Step 3: Prepare a Workspace as a participant
 
 1. Switch to the `DETECTION_ML_ROLE` role.
-2. Create a personal Workspace. A shared Workspace is optional.
+2. Create a personal Workspace (for the difference from a shared Workspace, see [notebooks/en/README.md](notebooks/en/README.md#which-workspace-to-use)).
 3. Upload `README.md`, `README.en.md`, `docs/` (including `docs/ja/` and `docs/en/`), `notebooks/` (including `notebooks/ja/` and `notebooks/en/` and the `README.md` guide in each), `common/`, `jobs/`, `data/`, `setup/`, `pipelines/`, `monitoring/`, and `review_app/` while preserving the directory structure. If you may need to add packages, also place `requirements.txt` at the same level (the commented-out `!pip install -q -r ../../requirements.txt` in the Japanese and English notebooks refers to it).
 4. Open a notebook in `notebooks/en/` (English) or `notebooks/ja/` (Japanese), then select Container Runtime, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`.
 5. Set a short idle timeout for the Notebook service. The default is 24 hours, during which charges continue.
@@ -165,7 +173,7 @@ Start with `notebooks/en/00_setup_data.ipynb` (English) — the Japanese noteboo
 
 ### Step 5: Run locally (optional, for developers)
 
-Local Jupyter execution is an optional path when a Workspace cannot be used. Packages are managed with [uv](https://docs.astral.sh/uv/). Dependencies are declared in `pyproject.toml`, and the versions that were verified are recorded in `uv.lock`, so `uv sync` reproduces the same environment (Python 3.11, specified by `.python-version`). Configure key-pair authentication, then open the notebooks under `notebooks/en/` or `notebooks/ja/` in a local Jupyter environment that uses `.venv` and run them from top to bottom.
+Local Jupyter execution is an optional path when a Workspace cannot be used. Packages are managed with [uv](https://docs.astral.sh/uv/). Dependencies are declared in `pyproject.toml`, and the versions that were verified are recorded in `uv.lock`, so `uv sync` reproduces the same environment (Python 3.11 only, specified by `.python-version`). `xgboost` 3.2.0 and `plotly` 7.1.0 are pinned in `pyproject.toml` and `requirements.txt`, and `torch` 2.15.0 is pinned in `pyproject.toml` (`requirements.txt` leaves it unpinned so that it does not replace the `torch` in Container Runtime). Configure key-pair authentication as described in [Authentication](#authentication), then open the notebooks under `notebooks/en/` or `notebooks/ja/` in a local Jupyter environment that uses `.venv` and run them from top to bottom.
 
 ```bash
 uv sync                      # creates .venv and installs the versions in uv.lock
@@ -174,7 +182,71 @@ export SNOWFLAKE_PRIVATE_KEY_FILE=<path_to_private_key>
 export SNOWFLAKE_ROLE=DETECTION_ML_ROLE
 ```
 
-Replace `<your_connection>` with a connection name defined in `connections.toml` (account and user are read from it), and `<path_to_private_key>` with your private-key path. Authentication uses a JWT key pair. Local execution does not replace the Workspace primary path.
+Replace `<your_connection>` with a connection name defined in `connections.toml` (account and user are read from it), and `<path_to_private_key>` with your private-key path. Authentication uses a JWT key pair (see Authentication below). Local execution does not replace the Workspace primary path.
+
+## Authentication
+
+When you connect to Snowflake from your own machine (the one-command setup, `scripts/run_sql.py`, `scripts/sync_workspace.py`, and local Jupyter), use **key-pair authentication (JWT)** instead of a password or browser SSO. The OS keychain is not used either. If you only run the notebooks in Snowsight Workspaces, you do not need this section.
+
+### 1. Install uv
+
+Install uv by following the [official uv documentation](https://docs.astral.sh/uv/getting-started/installation/). Example for macOS / Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv --version
+```
+
+Running `uv sync` in the repository folder (`handson/detection-with-ml/`) creates `.venv` and installs the packages at the versions in `uv.lock`. uv obtains the required Python (3.11).
+
+### 2. Create a key pair
+
+```bash
+mkdir -p ~/.snowflake
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out ~/.snowflake/rsa_key.p8 -nocrypt
+openssl rsa -in ~/.snowflake/rsa_key.p8 -pubout -out ~/.snowflake/rsa_key.pub
+chmod 600 ~/.snowflake/rsa_key.p8
+```
+
+To keep the steps simple, this creates an unencrypted private key. Do not share the private key (`rsa_key.p8`) and do not put it in the repository. See the [official key-pair authentication documentation](https://docs.snowflake.com/en/user-guide/key-pair-auth) for details.
+
+### 3. Register the public key on your Snowflake user
+
+Print the body of the public key (without the `-----BEGIN PUBLIC KEY-----` and `-----END PUBLIC KEY-----` lines):
+
+```bash
+grep -v "PUBLIC KEY" ~/.snowflake/rsa_key.pub | tr -d '\n'
+```
+
+In a Snowsight worksheet, run the following with a role that can alter users (for example `SECURITYADMIN`). `<your_user>` is the user you connect with.
+
+```sql
+ALTER USER <your_user> SET RSA_PUBLIC_KEY = '<body of the public key>';
+DESC USER <your_user>;   -- the key is registered when RSA_PUBLIC_KEY_FP shows a value
+```
+
+### 4. Define the connection in `connections.toml`
+
+Put the connection name and account in `~/.snowflake/connections.toml`, replacing the values with your own. Make the file readable only by you with `chmod 600 ~/.snowflake/connections.toml`.
+
+```toml
+[your_connection]
+account = "<your_organization>-<your_account>"
+user = "<your_user>"
+```
+
+The hands-on code reads `account`, `user`, and `role` from this connection and overrides the authentication method with JWT and the private key (a password or SSO setting in the file is not used).
+
+### 5. Set the environment variables and test the connection
+
+```bash
+export SNOWFLAKE_CONNECTION_NAME=your_connection
+export SNOWFLAKE_PRIVATE_KEY_FILE=~/.snowflake/rsa_key.p8
+export SNOWFLAKE_ROLE=DETECTION_ML_ROLE   # set this after the administrator has created the role
+uv run python -c "from snowflake.snowpark import Session; from common.session import local_connection_config as c; print(Session.builder.configs(c()).create().sql('SELECT CURRENT_ROLE()').collect())"
+```
+
+If you do not set the variables, the defaults are the connection name `DETECTION_ML` and the private key `~/.snowflake/rsa_key.p8`. If you do not set `SNOWFLAKE_ROLE`, the role defined in the connection (or the user's default role) is used. Before the administrator has created `DETECTION_ML_ROLE` (before [Step 2](#step-2-initial-setup-by-an-administrator)), test the connection without setting `SNOWFLAKE_ROLE`. If you see `Private key not found`, check the path in `SNOWFLAKE_PRIVATE_KEY_FILE`.
 
 ## Main Objects Created
 
@@ -183,19 +255,31 @@ Replace `<your_connection>` with a connection name defined in `connections.toml`
 
 ## Cost and Cleanup
 
-Key billable resources include an idle Notebook service, Compute Pool, ML Jobs, Warehouse, Cortex AI functions, Task, Alert, Model Monitor, and Streamlit. Module 07 is billed through two meters, serverless Experiments and Cortex tokens; in the 2026-11-19 JST FULL measurements it used 0.208 serverless credits in English and 0.214 in Japanese. Inference tokens were about 1.1 credits including usage that cannot be isolated by language. Use `LIGHT` mode, choose a short idle timeout, and stop Compute Pools and periodic execution that are no longer needed. See [cost and runtime](docs/en/cost.md) for details.
+Key billable resources include an idle Notebook service, Compute Pool, ML Jobs, Warehouse, Cortex AI functions, Task, Alert, Model Monitor, and Streamlit. Module 07 is billed through two meters, serverless Experiments and Cortex tokens; in the 2026-11-19 JST FULL measurements it used 0.208 serverless credits in English and 0.214 in Japanese. Inference tokens were about 1.1 credits per language run, including usage that cannot be isolated by language. In the 2026-12-01 re-run, the English serverless Experiment history was reflected (0.0836 credits), the Japanese history had not been reflected yet so no credits appear, and the inference tokens were about 1.04 credits in Japanese and about 0.78 in English. Use `LIGHT` mode, choose a short idle timeout, and stop Compute Pools and periodic execution that are no longer needed. See [cost and runtime](docs/en/cost.md) for details.
 
 To pause work temporarily, run section [1 Stop / 停止] of `setup/99_teardown.sql`. In section [2 Check / 確認], verify that only targets beginning with `DETECTION_ML_` are selected. Run section [3 Delete / 削除] only when you want to remove the environment completely. Deletion is irreversible.
 
 Section [3 Delete / 削除] drops the database `DETECTION_ML_STUDY`, which also deletes the shared Workspaces inside it. Therefore, run `setup/99_teardown.sql` from a SQL file in **My Workspace**, not from a file in a shared Workspace (copy `setup/99_teardown.sql` to My Workspace with **Copy to**, or create a new SQL file and paste the contents). With a role that can use `ACCOUNTADMIN`, select each block and run it with **Run selected** (Cmd+Return / Ctrl+Enter). Each block starts with `USE ROLE ACCOUNTADMIN`, so a block can also be run on its own.
 
+**Before you run [3 Delete / 削除], select a Warehouse other than `DETECTION_ML_WH` in the worksheet (for example `COMPUTE_WH` or any other existing Warehouse you can use).** The block uses a Warehouse to read the results of `SHOW`, and `DETECTION_ML_WH` itself is dropped at the end of the same block. The block first checks the mark of every target and stops without deleting anything if one of them lacks it. When the check passes, it deletes the database, the Compute Pool, the EAI, the role, and the Warehouse, in that order.
+
 ## Validation Status
 
-On 2026-11-19 JST, P7-Z1 backed up both Workspaces, ran `setup/99_teardown.sql` and confirmed no `DETECTION_ML_*` objects remained, then recreated the environment with `scripts/setup_environment.py`. Validation was 27/27 OK; the Japanese and English Workspaces each contain 98 files, and the review app was deployed. Local Jupyter FULL runs completed 00 through 07 in both Japanese and English using only `DETECTION_ML_ROLE`. The local environment used Python 3.11.6, `snowflake-ml-python` 2.7.0, and `xgboost` 3.2.0.
+On 2026-12-01, the Japanese and English notebooks were run separately: `DETECTION_ML_*` was removed with `setup/99_teardown.sql`, the environment was set up again with `scripts/setup_environment.py --skip-app --skip-workspaces` (validation was 27/27 OK), and then 00 through 07 were run with local Jupyter FULL. Both languages completed 00 through 07 using only `DETECTION_ML_ROLE`. The local environment used Python 3.11.6, `snowflake-ml-python` 2.7.0, and `xgboost` 3.2.0. Both languages passed the gate in 07 and promoted V2 (`V2:ITER_7` in Japanese, `V2:ITER_2` in English; the English output is from a re-run, because in another English run on 2026-12-01 two Optimize candidates failed and the gate was held). The Workspaces were not synced in this run. On 2026-11-19, both Workspaces were backed up and the environment was recreated, and the file sync to the Japanese and English Workspaces and the deployment of the review app were verified.
 
 The Workspace runtime was also verified using only `DETECTION_ML_ROLE`: Notebook Projects were created and executed through `EXECUTE NOTEBOOK PROJECT` with `RUNTIME 'V3-CPU-PY3.12'`, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`. Japanese modules 00 through 07 succeeded; English 04a, 04b, and 07 succeeded. The runtime probe reported Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0. `EXECUTE NOTEBOOK PROJECT` does not expose executed cell outputs through SQL, so this verifies completion, not equality of output values. Notebook Project objects are now called Code Bundles; this is an optional CI-style headless verification route. `RUNTIME 'V3-CPU-PY3.12'` worked, whereas `'V3.0-CPU-PY3.12'` did not, as observed on 2026-11-19.
 
-The following remain unverified: Workspace execution of English 00-03, 05, and 06; interactive browser operation in Snowsight; and behavior in trial accounts and Standard Edition. A runtime difference is now measured: V1 of module 02 was first registered in the Workspace runtime, which affected later local results. See [execution results summary](docs/en/results/summary.md) for metrics and the drift explanation.
+The following remain unverified: Workspace execution of English 00-03, 05, and 06; interactive browser operation in Snowsight (the learners' primary path); and behavior in trial accounts and Standard Edition. A runtime difference was measured on 2026-11-19: V1 of module 02 was first registered in the Workspace runtime, which affected later local results. In the 2026-12-01 re-run, V1 was registered in the local environment. See [execution results summary](docs/en/results/summary.md) for metrics and the drift explanation.
+
+### Verify interactive execution in Snowsight (unverified item)
+
+The learners' primary path, running the Workspace notebooks interactively in Snowsight, has been verified only through headless execution, as described above. Verify it with the following steps before publishing or when you first use the material, and share any differences you notice, for example as an issue.
+
+1. Switch to `DETECTION_ML_ROLE` and open the shared Workspace `DETECTION_ML_EN` (steps 1-3 of [notebooks/en/README.md](notebooks/en/README.md)).
+2. Run `notebooks/en/00_setup_data.ipynb` from top to bottom with Container Runtime, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`.
+3. Continue from 00 through 07 and confirm that the checkpoint cells pass, that the Plotly charts and tables render correctly, and that the review app (05) and the Task graph, Model Monitor, and Alert screens (06) open.
+4. Repeat the steps for the Japanese notebooks in `DETECTION_ML_JA`.
+5. After verifying, suspend the services you created and the Tasks, Alerts, and Model Monitor (see "Cost and Cleanup").
 
 ## Documentation
 
@@ -241,6 +325,20 @@ handson/detection-with-ml/
 
 ## License
 
-This hands-on is subject to the [Apache License 2.0](../../LICENSE). The libraries used are `snowflake-ml-python`, `snowflake-snowpark-python`, scikit-learn, XGBoost, PyTorch, pandas, numpy, Plotly, and Streamlit. Refer to each project for the license of each library.
+This hands-on is subject to the [Apache License 2.0](../../LICENSE). The licenses of the main libraries used are listed below. They were checked on 2026-12-01 in the package metadata of the versions recorded in `uv.lock` (the Python 3.11 environment). Streamlit is not in `uv.lock`, so it was checked in the metadata of the latest PyPI release (1.67.0).
+
+| Library | Version checked | License |
+|---|---|---|
+| `snowflake-ml-python` | 2.7.0 | Apache-2.0 |
+| `snowflake-snowpark-python` | 1.56.0 | Apache-2.0 |
+| scikit-learn | 1.9.1 | BSD-3-Clause |
+| XGBoost | 3.2.0 | Apache-2.0 |
+| PyTorch | 2.15.0 | A combination of licenses (Apache-2.0, BSD-2-Clause, BSD-3-Clause, MIT, and others, depending on the bundled component) |
+| pandas | 2.3.3 | BSD-3-Clause |
+| NumPy | 2.4.6 | A combination of licenses centered on BSD-3-Clause (including 0BSD, MIT, Zlib, and CC0-1.0) |
+| Plotly | 7.1.0 | MIT |
+| Streamlit | 1.67.0 | Apache-2.0 |
+
+Container Runtime and ML Job containers can contain different versions. For the license of the version you use, refer to the distribution of each project.
 
 All data is synthetic, and no external dataset is used.

@@ -35,6 +35,17 @@ Approximately 307,000 (306,826) payment transactions.
 | FRAUD_PATTERN | Listed below. NULL for normal transactions |
 | PERIOD | TRAIN (through 2026-06), TEST (2026-07), PROD_1 (2026-08), PROD_2_DRIFT (2026-09 through 10) |
 
+**True fraud rate by period (`TRUE_FRAUD`; checked on 2026-12-01 by aggregating `RAW.TRANSACTIONS`)**
+
+| Period | Transactions | True fraud | Fraud rate |
+|---|---:|---:|---:|
+| TRAIN | 202,777 | 1,422 | 0.70% |
+| TEST | 26,018 | 171 | 0.66% |
+| PROD_1 | 26,289 | 492 | 1.87% |
+| PROD_2_DRIFT | 51,742 | 920 | 1.78% |
+
+In the production periods (PROD_1 onward), the fraud rate is about 2.7 times that of TRAIN (the new pattern `NIGHT_EC` appears from 2026-08). Even with the same threshold, Precision and the alert count change by period, so account for this difference in the rate when you compare across periods.
+
 **Normal transactions that resemble fraud (overlap):** If normal and fraudulent transactions were perfectly separable, threshold adjustment, review-target selection, and the effect of human review would not be visible. The data intentionally includes overlap.
 - Overseas travel: approximately 1.2% of normal transactions. International, amount x1.5-15, travel/luxury/electronics/restaurant; 20% use a new device.
 - High-value domestic purchases: approximately 0.6%. Amount x4-20, electronics/luxury; 15% use a new device.
@@ -58,7 +69,7 @@ INQUIRY_ID, CHANNEL (mail / chat / phone_memo), BODY (60-250 Japanese characters
 The setup process also creates `RAW.INQUIRIES_EN`, an English dataset with 300 records. Its English templates correspond one-to-one with the Japanese templates and use the same placeholders and random-number consumption. For every `INQUIRY_ID`, `CHANNEL`, category, and violation label are identical to `RAW.INQUIRIES`. The English `BODY` length is limited to 120-600 characters by the generator; the generated texts are 163-333 characters. Japanese and English notebooks are available; 04b selects its dataset and prompts by `LANG`, writing English results to `RESULTS.INQUIRY_JUDGEMENTS_EN`.
 
 ## RAW.INQUIRIES_NEW / RAW.INQUIRIES_NEW_EN (Module 07)
-Each language has 100 synthetic new-arrival inquiries that use new phrasings of existing categories. There are 40 violations. Japanese and English retain matching `CHANNEL`, category, and violation labels per `INQUIRY_ID`. Only `REVIEW_POOL` rows that actually reach review are added to development dataset v2 with synthetic reviewed labels (FULL: 179 Japanese rows, 183 English rows). A separately reserved 40-record `HOLDOUT_POOL` is added only to holdout v2 for promotion decisions, making it 190 rows. No holdout version is ever passed to Optimize.
+Each language has 100 synthetic new-arrival inquiries that use new phrasings of existing categories. There are 40 violations. Japanese and English retain matching `CHANNEL`, category, and violation labels per `INQUIRY_ID`. Only `REVIEW_POOL` rows that actually reach review are added, with synthetic reviewed labels, to development dataset v1 (150 rows) to make v2 (FULL: 29 Japanese rows and 33 English rows are added, so v2 has 179 Japanese rows and 183 English rows in total). A separately reserved 40-record `HOLDOUT_POOL` is added only to holdout v2 for promotion decisions, making it 190 rows. No holdout version is ever passed to Optimize.
 
 ## RAW.INSPECTION_IMAGES (Module 04a)
 Synthetic 32x32 grayscale product-surface images. Columns are `IMAGE_ID`, `SPLIT`, `PIXELS` (1,024 integers from 0 to 255), `IS_DEFECT`, `DEFECT_TYPE`, `BBOX_X`, `BBOX_Y`, `BBOX_W`, and `BBOX_H`. Seed 42 and language independent. TRAIN has 2,000 images (1% defects), VAL 500 (10% defects, no `LIGHTING`), and TEST 1,000 (10% defects plus 50 normal `LIGHTING` images). Defects are `SCRATCH`, `SPOT`, `CRACK`, and `MISSING`; `LIGHTING` is a visually different but normal condition.
@@ -71,13 +82,16 @@ Features created from `RAW.TRANSACTIONS` and `RAW.CUSTOMERS` by SQL in `setup/03
 ## REVIEW schema (Module 05)
 - `QUEUE(TX_ID, SCORE, BAND[HIGH/MID/LOW], MODEL_VERSION, REASON, STATUS[OPEN/IN_REVIEW/ESCALATED/DONE], CREATED_AT, PRIORITY)`
 - `DECISIONS(TX_ID, REVIEWER, DECISION[FRAUD/LEGIT/HOLD], REVIEW_ROUND[1/2], COMMENT, DECIDED_AT)`
-- `LABELS` (view): among the latest decisions in the latest round, confirmed results (FRAUD / LEGIT) -> used for retraining
+- `MANAGERS(USER_NAME)`: the users allowed to make the third, final (manager) decision. An empty table counts as not configured: the screen shows a warning and anybody can record it (for learning)
+- `LABELS` (view): among the confirmed decisions (FRAUD / LEGIT), the latest one of the latest round. HOLD is a state, not a decision, so it is removed before the latest row is chosen (a HOLD recorded after a decision does not erase the confirmed label) -> used for retraining
+- The reviewer (`REVIEWER`) is the `st.user` user name of the person using the screen (in an app that runs with owner's rights, `CURRENT_USER()` is the same for everybody).
 - The hands-on **simulates** reviewer decisions (`common/hitl_scenario.py`). Each reviewer agrees with the true label with probability 0.87; the final label accuracy after double-checking and manager decisions is approximately 94%. In practice, decisions entered by people in the application are used.
 
 ## RESULTS / MONITORING
+- The DDL of the result, review, and monitoring tables is consolidated in `setup/02_tables.sql` (including the `SCORED_AT` column of `RESULTS.INFERENCE_LOG` and `MONITORING.BAND_CONFIG`; `pipelines/fraud_dag.sql` does not define them). Only `RESULTS.FRAUD_SCORES`, `RESULTS.INQUIRY_JUDGEMENTS(_EN)`, and the view `REVIEW.LABELS` use `CREATE OR REPLACE`; the others use `CREATE TABLE IF NOT EXISTS`.
 - `RESULTS.WH_ANOMALIES`, `RESULTS.WH_LOF_SCORES` (01), `RESULTS.EVAL_SCORES` (03), `RESULTS.FRAUD_SCORES` (02), `RESULTS.INQUIRY_JUDGEMENTS(_EN)` (04b), `RESULTS.INFERENCE_LOG` (06), and `RESULTS.LLM_JUDGEMENTS(_EN)` (07).
 - `RESULTS.AE_IMAGE_SCORES` (04a): `IMAGE_ID`, `SPLIT`, `IS_DEFECT`, `DEFECT_TYPE`, `RECON_ERROR`, `TOPK_ERROR`, `IS_ANOMALY`, `BBOX_HIT`, `MODEL_VERSION`, and `SCORED_AT`. Mean squared error over the top k=16 pixels in the interior is the primary score.
 - `RESULTS.AE_IMAGE_RECON_SAMPLES` (04a): up to two test samples each for TP/FN/FP/TN with arrays for the input, reconstruction, and error map, plus defect-box data. A missing type is omitted.
 - `REVIEW.LLM_REVIEW_QUEUE(_EN)` (07) retains new-arrival judgements, review selection, and the synthetic confirmed label. `RESULTS.LLM_JUDGEMENTS(_EN)` records the AI-function version used for every judgement.
-- `MODELS.INQUIRY_DEV_DS` / `INQUIRY_HOLDOUT_DS` (suffix `_EN` in English): versioned `SNOWFLAKE.ML.DATASET` objects for Evaluate / Optimize. v1 splits the original 300 rows into alternating, category-specific `INQUIRY_ID` development and holdout sets of 150 rows each. v2 adds reviewed rows that reach the development queue (FULL: 29 Japanese rows, 33 English rows) and separately reserved 40 new arrivals to holdout. `MODELS.LLMOPS_BUSINESS_SCORE(_EN)` is a business metric: 1.0 correct; 0.5 correct violation with wrong category; 0.3 false positive; 0.0 missed violation. `MODELS.LLMOPS_EVAL_*` / `LLMOPS_OPT_*` retain experiments.
+- `MODELS.INQUIRY_DEV_DS` / `INQUIRY_HOLDOUT_DS` (suffix `_EN` in English): versioned `SNOWFLAKE.ML.DATASET` objects for Evaluate / Optimize. v1 splits the original 300 rows into alternating, category-specific `INQUIRY_ID` development and holdout sets of 150 rows each, and the two sets do not share inquiry templates (at generation time, development rows are built from the first half of each template pool and holdout rows from the second half; this is fixed by random seed 42, `TRUE_CATEGORY` and `CHANNEL` do not change, and it is the same in Japanese and English). v2 adds reviewed rows that reach the development queue (FULL: 29 Japanese rows, 33 English rows) and separately reserved 40 new arrivals to holdout. `MODELS.LLMOPS_BUSINESS_SCORE(_EN)` is a business metric: 1.0 correct; 0.5 correct violation with wrong category; 0.3 false positive; 0.0 missed violation. `MODELS.LLMOPS_EVAL_*` / `LLMOPS_OPT_*` retain experiments.
 - `MONITORING.METRIC_HISTORY` and `MONITORING.PROMOTION_LOG` retain evaluation, promotion, and rollback evidence for 06 and 07. Module 07 deletes only rows for `JUDGE_INQUIRY_PROD(_EN)`.

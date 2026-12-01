@@ -5,7 +5,7 @@
 ## この文書の位置づけ
 
 この文書は、このハンズオンを利用する方が、必要な Snowflake 機能、アカウント設定、制約を事前に確認するための参考資料です。
-記載内容は、2026-11-10 の公式ドキュメントと読み取り専用 SQL の調査、および **2026-11-19 の P7-Z1 検証**を反映しています。機能の提供状況は変わるため、利用前に公式ドキュメントも確認してください。
+記載内容は、2026-11-10 の公式ドキュメントと読み取り専用 SQL の調査、**2026-11-19 の環境再構築と検証**、および 2026-12-01 のローカル FULL の再実行を反映しています。機能の提供状況は変わるため、利用前に公式ドキュメントも確認してください。
 
 - 表記: 「GA」は一般提供（Generally Available）、「Preview」はプレビュー、「未確認」は今回の調査で根拠を得られなかった項目です。「Preview 表示なし」はページに Preview の表示はないものの、GA の告知までは確認していない項目です。
 - 権限の詳細は [`privileges.md`](./privileges.md) を参照してください。ブラウザを使わない任意の検証には、最新の公式 Code Bundle ドキュメントを確認してください。
@@ -59,7 +59,7 @@
 - `.ipynb` は Container Runtime（Compute Pool）でのみ動きます。主経路では **Compute Pool の USAGE が必須**です。Warehouse Runtime は Legacy Notebooks、Workspace の Python ファイル（`.py`）のスケジュール実行、Code Bundle の Warehouse 実行で使われます。出典: https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/python-files-in-workspaces 、https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/notebooks-in-workspaces-migrate
 - Notebook サービスはユーザーごとに個人データベース（PDB）に作られます。1 サービスが Compute Pool の 1 ノードを占有し、RUNNING の間は Compute Pool のクレジットが発生します。サービスを停止すると、メモリ上の状態、インストールしたパッケージ、Workspace のファイルシステムに書いたファイルと `/tmp` は消えます。
 - アイドルタイムアウトの既定は 24 時間です。サービス作成時は短いタイムアウト（例: 30〜60 分）を選んでください。`NOTEBOOK_VNEXT_IDLE_TIMEOUT_OPTIONS_MINUTES` は ACCOUNTADMIN が設定できますが、アカウント全体に影響するため、このハンズオンでは変更を求めません。
-- 共有 Workspace では、セッションポリシーが副ロールを禁止している場合にノートブックを実行できません。主経路には個人の Workspace を推奨し、共有 Workspace は任意とします。
+- 共有 Workspace では、セッションポリシーが副ロールを禁止している場合にノートブックを実行できません。コマンド 1 つのセットアップは共有 Workspace を作り、手動のセットアップは個人の Workspace を使います。使い分けは [notebooks/ja/README.md](../../../notebooks/ja/README.md#どの-workspace-を使うか) にまとめています。
 - 共有 Workspace のファイル権限は READ、WRITE、OWNERSHIP です。ファイルへのアクセス権はデータやコンピュートへのアクセス権を与えず、実行は各自の権限で行われます。アップロード、名前変更、削除、移動、コピーは即時に公開され、`COMMIT` は他者の変更を上書きする可能性があります。
 - Python セルの出力は 20MB までです。ノートブックが import する `.py` の変更はカーネル再起動か `%autoreload` なしには反映されません。実行コンテキスト（DB・スキーマ）または Warehouse が未設定だと表の表示やセル参照が正しく動かない場合があります。
 
@@ -68,6 +68,8 @@
 - `SYSTEM_COMPUTE_POOL_CPU` と `SYSTEM_COMPUTE_POOL_GPU` は各アカウントに用意されます。専用 Pool をロールごとに作ると、ロール単位の消費を確認できます。
 - Notebook サービスは 1 ノード、ノートブックから投入する ML Job は少なくとも 1 ノードを使います。このハンズオンでは、Streamlit を `SYSTEM_COMPUTE_POOL_CPU` に置き、専用 Pool のノードを占有しないようにしています。専用 Pool は `MAX_NODES = 3` です。
 - Container Runtime 3.0 の CPU 版には `plotly`、`xgboost`、`torch`、`scikit-learn` がプリインストールされています。ランタイムのバージョンによっては `requirements.txt` での追加インストールは不要です。バージョンを固定してインストールする場合は EAI または Artifact Repository が必要です。
+- ローカルの開発・検証環境（任意）は Python 3.11 だけを対象にしています（`pyproject.toml` の `requires-python` は `>=3.11,<3.12`）。Python 3.12 では `uv.lock` と異なる版の numpy と xgboost に解決されるため、検証していません。
+- `requirements.txt` は `xgboost` 3.2.0 と `plotly` 7.1.0 に固定し、`torch` は固定していません（Container Runtime に `torch 2.13.0+cpu` がプリインストールされているため）。`pyproject.toml`（ローカル用）は `torch` 2.15.0 に固定しています。検証した版は、ローカルが `torch` 2.15.0、ML Job が `torch` 2.13.0+cpu です。Container Runtime のプリインストール版の `xgboost` は 3.3.0 のため、`pip install -r requirements.txt` を実行すると `xgboost` は 3.2.0 に置き換わります。通常は不要です。
 - EAI と Artifact Repository を両方指定すると、Artifact Repository からだけインストールされます。外部ステージからのパッケージのインストールはできません。
 
 ### 2.3 ML Jobs
@@ -75,7 +77,7 @@
 - ML Jobs は GA（2025-08-12）で、`snowflake-ml-python` 1.26.0 以上が必要です。
 - 既存環境で実行するには、DB・スキーマの USAGE、ジョブを作るスキーマの `CREATE SERVICE`、Compute Pool の USAGE、ペイロード用ステージの USAGE、使用するデータと Warehouse への権限が必要です。
 - ジョブ（サービス）はセッションの現在の DB・スキーマに作られます。このハンズオンでは `PUBLIC` スキーマも実施者ロールが所有します。
-- `pip_requirements` で追加のパッケージを入れるには EAI が必要です。`job.result()` は終了まで待ち、失敗時は例外を出します。
+- `pip_requirements` で追加のパッケージを入れるには EAI が必要です。05 の再学習の ML Job は、EAI `DETECTION_ML_PYPI_ACCESS` が存在する場合だけ、`xgboost==3.2.0` と `snowflake-ml-python==2.7.0` を固定して投入します（`common/jobs.py`）。EAI が無い環境では、コンテナにプリインストールされたパッケージで実行します。`job.result()` は終了まで待ち、失敗時は例外を出します。
 
 ### 2.4 Cortex AI 関数とモデル
 
@@ -84,9 +86,9 @@
 - `AWS_JP` で使える GA モデルの例は、`claude-sonnet-4-6`、`claude-sonnet-4-5`、`claude-haiku-4-5`、`mistral-large3`、`qwen3-32b` です。東京のリージョン内で使える GA のテキスト生成モデルは `llama3.1-8b` です。04b は `LLM_MODEL` を変更でき、利用できないモデルの場合は利用可能なモデルと設定を案内します。
 - `AI_CLASSIFY` とテキストに対する `AI_FILTER` は東京を含む主要リージョンとクロスリージョンで利用できます。モデルは Legacy、End of life の順に退役するため、利用できない場合はモデルの提供状況を確認してください。
 
-### 2.5 P7-Z1 の Workspace ランタイム検証（2026-11-19）
+### 2.5 Workspace ランタイムの検証（2026-11-19）
 
-P7-Z1 は、追加権限なしの `DETECTION_ML_ROLE` で Notebook Project を作成し、`EXECUTE NOTEBOOK PROJECT`、`RUNTIME 'V3-CPU-PY3.12'`、Compute Pool `DETECTION_ML_POOL`、Warehouse `DETECTION_ML_WH` を使って実行しました。日本語は 00〜07 がすべて成功し、英語は 04a・04b・07 が成功しました。英語の 00〜03・05・06 はこの Workspace 経路で実行していません。ランタイムのプローブ値は Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0 です。
+2026-11-19 の検証では、追加権限なしの `DETECTION_ML_ROLE` で Notebook Project を作成し、`EXECUTE NOTEBOOK PROJECT`、`RUNTIME 'V3-CPU-PY3.12'`、Compute Pool `DETECTION_ML_POOL`、Warehouse `DETECTION_ML_WH` を使って実行しました。日本語は 00〜07 がすべて成功し、英語は 04a・04b・07 が成功しました。英語の 00〜03・05・06 はこの Workspace 経路で実行していません。ランタイムのプローブ値は Python 3.12.16、`snowflake-ml-python` 2.5.0、`xgboost` 3.3.0 です。
 
 Notebook Project は現在 Code Bundle と呼ばれます。旧 Notebook Project の構文は、ノートブックをヘッドレスで実行する CI のような任意経路です。[`EXECUTE NOTEBOOK PROJECT` の公式リファレンス](https://docs.snowflake.com/en/sql-reference/sql/execute-notebook-project)を参照してください。`RUNTIME 'V3-CPU-PY3.12'` は動作し、`'V3.0-CPU-PY3.12'` は動作しませんでした（2026-11-19 の観測）。セル出力は SQL で取り出せないため、これは完走のみの確認であり、出力数値の一致は確認していません。Snowsight のブラウザでの対話操作は未確認です。
 
@@ -134,11 +136,12 @@ Notebook Project は現在 Code Bundle と呼ばれます。旧 Notebook Project
 | Artifact Repository（パッケージ） | 任意。トライアル・EAI が無い環境向け | ランタイムのプリインストール版を使う、または EAI |
 | Code Bundles の CLI（`snow bundle`）、Python API、REST API、`WITH SPECIFICATION` | 使わない | SQL の `CREATE CODE BUNDLE` / `EXECUTE CODE BUNDLE` と `code_bundle.yml` |
 | Code Bundles の Warehouse 実行、`type: ml` | 使わない | Compute Pool での実行（GA）、`snowflake.ml.jobs`（GA） |
-| SQL の `CREATE/EXECUTE EXPERIMENT`（サーバーレス Experiment） | 07 で使用する | Optimize の組み込みの代替はありません。利用前に公式ページ上の状態と 2026-11-19 の実行結果を確認する |
 | Streamlit の restricted caller's rights | 使わない | 所有者の権限（既定）。レビュー結果の書き込みが所有者権限になる点は [`troubleshooting.md`](../troubleshooting.md) に記載 |
 | Model Registry の `model_init_once` など | 使わない | - |
 
 Preview 表示がないが GA の告知を確認できなかった Model Monitor、`ANOMALY_DETECTION`、Task、Alert、Streamlit in Workspaces は、GA / Preview を断定せず、2026 年 11 月時点で利用できることだけを記載しています。Model Monitor が使えない場合は、`MONITORING.METRIC_HISTORY` と `CHECK_DRIFT` Task による SQL の PSI・Recall 監視を利用します。
+
+07 が使う SQL の `CREATE/EXECUTE EXPERIMENT`（サーバーレス Experiment）も、公式ページ上では GA / Preview が示されていません（§6.5）。Optimize には組み込みの代替がないため、利用前に最新の公式ドキュメントと 2026-11-19 の実行結果を確認してください。
 
 ---
 
@@ -150,11 +153,11 @@ Preview 表示がないが GA の告知を確認できなかった Model Monitor
 | トライアルでは EAI が使えず、AI 機能も既定で無効 | パッケージ追加と LLM 処理が利用できない場合がある | **反映済み**。EAI は任意の `setup/01a_admin_pypi_access.sql` に分離しました。トライアルの制約は README に記載しています |
 | Container Runtime 3.0 に主要なパッケージがプリインストールされている | EAI を使わずに実行できる環境がある | **反映済み**。EAI は必須にせず、利用するランタイムのパッケージを確認する前提とします |
 | Notebook サービスのアイドルタイムアウト既定は 24 時間 | 不要な Compute Pool の課金が継続する可能性がある | **反映済み**。短いアイドルタイムアウトを選び、利用後にサービスを停止するよう README とノートブックで案内します |
-| 共有 Workspace では副ロールを禁止するセッションポリシーにより実行できない場合がある | 共有環境で再現できない可能性がある | **反映済み**。個人の Workspace を主経路、共有 Workspace を任意とします |
+| 共有 Workspace では副ロールを禁止するセッションポリシーにより実行できない場合がある | 共有環境で再現できない可能性がある | **反映済み**。コマンド 1 つのセットアップは共有 Workspace、手動のセットアップは個人の Workspace を使い、副ロール制限で共有 Workspace を使えない場合は個人の Workspace へコピーします（[notebooks/ja/README.md](../../../notebooks/ja/README.md#どの-workspace-を使うか)） |
 | Legacy Notebooks は実行できない | 古い CLI や SQL の実行方法は使えない | **反映済み**。Workspace Notebook と Code Bundle を使用し、`EXECUTE NOTEBOOK` と `snow notebook execute` は使いません |
 | Notebook、ML Job、Streamlit、Code Bundle を同じ Pool で並行実行すると待機が起こり得る | 実行時間と必要ノード数に影響する | **反映済み**。専用 Pool は `MAX_NODES = 3` とし、Streamlit は `SYSTEM_COMPUTE_POOL_CPU` に置きます |
 | ML Lineage は Enterprise 必須。タグもエディションに依存する可能性がある | 06 の一部機能が利用できない場合がある | **未対応（制約として README に記載）**。Enterprise Edition 以上を推奨し、利用できない場合は Lineage の確認を省略します |
-| Notebook Project / Code Bundle はノートブックをヘッドレス実行できるが、既定ロールと全副ロールで動く | 最小権限の検証が管理者権限で通る可能性がある | **P7-Z1 で旧 Notebook Project の SQL 構文を `DETECTION_ML_ROLE` だけで検証済み**。新しい Code Bundle を使う場合は最新の公式ドキュメントを確認する |
+| Notebook Project / Code Bundle はノートブックをヘッドレス実行できるが、既定ロールと全副ロールで動く | 最小権限の検証が管理者権限で通る可能性がある | **2026-11-19 に旧 Notebook Project の SQL 構文を `DETECTION_ML_ROLE` だけで検証済み**。新しい Code Bundle を使う場合は最新の公式ドキュメントを確認する |
 | Alert には管理者が付与する `EXECUTE ALERT` が必要 | Alert の作成・実行が失敗する | **反映済み**。`setup/01_admin_setup.sql` が `EXECUTE ALERT` を付与します |
 
 ---
@@ -165,10 +168,11 @@ Preview 表示がないが GA の告知を確認できなかった Model Monitor
 2. Standard Edition で Feature Store（内部のタグ）、Experiment Tracking、Model Monitor が使えるか。
 3. Model Monitor、`ANOMALY_DETECTION`、Task、Alert、Streamlit in Workspaces の GA / Preview の明示的な表記。
 4. Model Monitor のデータ保持期間。
-5. スキーマの OWNERSHIP だけで `CREATE SNOWFLAKE.ML.ANOMALY_DETECTION`、`CREATE MODEL MONITOR`、`CREATE EXPERIMENT`、`CREATE CODE BUNDLE` が可能か。
-6. 個人の Workspace の Notebook セッションで副ロールが有効になるか。
-7. Workspace の Notebook サービスで、ランタイムのバージョンごとにプリインストールのパッケージが変わること。
-8. Git から Workspace を作る API Integration がトライアルで使えるか。
+5. 個人の Workspace の Notebook セッションで副ロールが有効になるか。
+6. Workspace の Notebook サービスで、ランタイムのバージョンごとにプリインストールのパッケージが変わること。
+7. Git から Workspace を作る API Integration がトライアルで使えるか。
+
+以前は未確認としていた「スキーマの OWNERSHIP だけで `CREATE SNOWFLAKE.ML.ANOMALY_DETECTION`、`CREATE MODEL MONITOR`、`CREATE EXPERIMENT` が可能か」は、2026-11-19 の検証で確認できました。`setup/01_admin_setup.sql` が付与する権限だけを持つ `DETECTION_ML_ROLE` で、日本語・英語とも 00〜07 を完走しています（ローカル Jupyter の FULL）。`CREATE CODE BUNDLE`（旧 Notebook Project）も、同じロールで Workspace のヘッドレス実行に使えました。
 
 ---
 

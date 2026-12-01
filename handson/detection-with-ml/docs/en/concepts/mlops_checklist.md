@@ -145,6 +145,7 @@ Module 07 operates on AI-function bodies and dataset versions rather than only m
 - [ ] Add reviewed new arrivals to a new development version. Add separately reserved new arrivals to a new holdout version, and never pass any holdout version to Optimize.
 - [ ] Compare a built-in baseline such as `AI_CLASSIFY` under the same holdout and business metric.
 - [ ] Gate on a business metric that weights misses and false positives, not category agreement alone.
+- [ ] Besides the overall gain, check in the gate that the new-arrival slice that triggered the degradation did not get worse (in 07, it must not drop more than 0.05 below production).
 - [ ] Check evaluation repeats and candidate variance; do not promote from one score.
 - [ ] Review both billing meters, serverless Experiments and Cortex AI functions, plus call counts and history lag.
 - [ ] Record before/after function bodies, run, metrics, and rationale; confirm rollback from the prior `function_impl`.

@@ -7,8 +7,8 @@
 この文書は、ハンズオンを専用ロール `DETECTION_ML_ROLE` で実行するための権限設計を説明します。
 管理者が行う初期設定と、実施者ロールに付与する最小権限を分けています。実際の付与は `setup/01_admin_setup.sql` を参照してください。
 
-- 作成日: 2026-11-10。根拠の公式ドキュメントは [`requirements.md`](./requirements.md) を参照してください。
-- GRANT 文と最小権限での実行は、環境で検証してください。
+- 作成日: 2026-11-10。最終確認: 2026-12-01（`DETECTION_ML_ROLE` だけで、日本語・英語とも 00〜07 を完走）。根拠の公式ドキュメントは [`requirements.md`](./requirements.md) を参照してください。
+- 別のアカウントでは、セッションポリシーなどの環境差があるため、GRANT 文と最小権限での実行を環境で確認してください。
 
 ---
 
@@ -46,7 +46,7 @@
 | 07 LLMOps | AI 関数、Dataset、Evaluate / Optimize Experiment の作成と実行 | スキーマの OWNERSHIP（`CREATE FUNCTION` / `CREATE DATASET` / `CREATE EXPERIMENT` を含む）、`SNOWFLAKE.CORTEX_USER`、`USE AI FUNCTIONS`。モデル RBAC の組織では `llama3.1-8b`、`claude-haiku-4-5`、`claude-sonnet-4-6` の各アプリケーションロール | AI Function Evaluation and Optimization |
 | ヘッドレス実行（任意） | `CREATE CODE BUNDLE`、`EXECUTE CODE BUNDLE` | スキーマの `CREATE CODE BUNDLE`、Code Bundle の USAGE、Warehouse の USAGE と MONITOR、Compute Pool と EAI の USAGE | 最新の Code Bundle 公式ドキュメントを参照 |
 
-スキーマの OWNERSHIP だけで `ANOMALY_DETECTION`、`MODEL MONITOR`、`EXPERIMENT`、`CODE BUNDLE` を作成できるかは、一般原則に基づく設計です。利用するアカウントで検証してください。
+スキーマの OWNERSHIP だけで `ANOMALY_DETECTION`、`MODEL MONITOR`、`EXPERIMENT` を作成できることは、2026-11-19 に `DETECTION_ML_ROLE` で 00〜07 を完走して確認しました（ローカル Jupyter の FULL。`CODE BUNDLE` もヘッドレス実行で使えました）。別のアカウントでは、環境差があるため、利用するアカウントで確認してください。
 
 ---
 
@@ -107,8 +107,10 @@ Compute Pool `DETECTION_ML_POOL` は `MAX_NODES = 3` です。Streamlit は `SYS
 
 | 選択肢 | 必要な権限 | 長所 | 注意点 |
 |---|---|---|---|
-| **個人の Workspace（推奨）** | 追加なし（Compute Pool・Warehouse の USAGE） | セッションポリシーによる副ロール制限の影響を受けません。Streamlit を本人がデプロイできます | 他の人と同じファイルを共有できません |
-| 共有 Workspace（任意） | Workspace のあるスキーマの所有、または USAGE + `CREATE WORKSPACE`。共有先には DB の USAGE と Workspace の READ / WRITE | 複数の実施者に同じファイルを配る場合に使えます | 副ロールを禁止するセッションポリシーではノートブックを実行できません。Streamlit をデプロイできるのは Workspace の所有ロールだけです。`COMMIT`、アップロード、削除は即時に共有されます |
+| **個人の Workspace**（手動のセットアップ。副ロール制限を避けたいとき） | 追加なし（Compute Pool・Warehouse の USAGE） | セッションポリシーによる副ロール制限の影響を受けません。Streamlit を本人がデプロイできます | 他の人と同じファイルを共有できません |
+| 共有 Workspace（コマンド 1 つのセットアップの既定） | Workspace のあるスキーマの所有、または USAGE + `CREATE WORKSPACE`。共有先には DB の USAGE と Workspace の READ / WRITE | 複数の実施者に同じファイルを配る場合に使えます | 副ロールを禁止するセッションポリシーではノートブックを実行できません。Streamlit をデプロイできるのは Workspace の所有ロールだけです。`COMMIT`、アップロード、削除は即時に共有されます |
+
+使い分けと Publish の注意は [notebooks/ja/README.md](../../../notebooks/ja/README.md#どの-workspace-を使うか) にまとめています。
 
 ---
 
@@ -136,7 +138,7 @@ GRANT USAGE, MONITOR, OPERATE ON COMPUTE POOL DETECTION_ML_POOL TO ROLE DETECTIO
 GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
 
 -- パッケージ取得が必要な場合だけ、別スクリプト（setup/01a_admin_pypi_access.sql）で EAI を作成してから付与します。
-GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
+-- GRANT USAGE ON INTEGRATION DETECTION_ML_PYPI_ACCESS TO ROLE DETECTION_ML_ROLE;
 -- レビュー画面（Streamlit）の依存関係を取得する Artifact Repository（組み込みの PyPI ミラー）。
 GRANT DATABASE ROLE SNOWFLAKE.PYPI_REPOSITORY_USER TO ROLE DETECTION_ML_ROLE;
 

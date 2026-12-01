@@ -4,7 +4,7 @@
 
 ## Purpose of This Document
 
-This document is a reference for people using this hands-on to check required Snowflake capabilities, account configuration, and constraints in advance. It incorporates official-documentation research from 2026-11-10 and the P7-Z1 verification on **2026-11-19**. Availability can change, so also check the official documentation before use.
+This document is a reference for people using this hands-on to check required Snowflake capabilities, account configuration, and constraints in advance. It incorporates official-documentation research from 2026-11-10, the environment rebuild and verification on **2026-11-19**, and the local FULL re-run on 2026-12-01. Availability can change, so also check the official documentation before use.
 
 - Terminology: “GA” means Generally Available; “Preview” means preview; “Not verified” means this research did not obtain evidence. “No Preview label” means the page does not label it Preview, but no GA announcement was found.
 - For privilege details see [`privileges.md`](privileges.md). For optional browser-free verification, consult the current official Code Bundle documentation.
@@ -58,7 +58,7 @@ This document is a reference for people using this hands-on to check required Sn
 - `.ipynb` runs only in Container Runtime (Compute Pool). The primary path therefore **requires Compute Pool USAGE**. Warehouse Runtime is for Legacy Notebooks, scheduled execution of Workspace Python files (`.py`), and Code Bundle warehouse execution. Sources: https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/python-files-in-workspaces and https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/notebooks-in-workspaces-migrate
 - A Notebook service is created per user in a personal database (PDB). One service occupies one Compute Pool node, incurring credits while RUNNING. Stopping it discards in-memory state, installed packages, files written to the Workspace filesystem, and `/tmp`.
 - The default idle timeout is 24 hours. Select a short timeout (for example, 30-60 minutes) when creating the service. `NOTEBOOK_VNEXT_IDLE_TIMEOUT_OPTIONS_MINUTES` can be configured by ACCOUNTADMIN, but affects the entire account and is not required for this hands-on.
-- A shared Workspace cannot execute a notebook when session policy prohibits secondary roles. The primary path recommends a personal Workspace; a shared Workspace is optional.
+- A shared Workspace cannot execute a notebook when session policy prohibits secondary roles. The one-command setup creates a shared Workspace, and the manual setup uses a personal Workspace. How to choose is described in [notebooks/en/README.md](../../../notebooks/en/README.md#which-workspace-to-use).
 - Shared Workspace file privileges are READ, WRITE, and OWNERSHIP. File privileges do not grant data or compute access; each person executes with their own privileges. Upload, rename, delete, and move/copy operations are immediately shared; `COMMIT` can overwrite another person's changes.
 - Python cell output is limited to 20 MB. Changes to imported `.py` files require a kernel restart unless `%autoreload` is used. If execution context (database/schema) or warehouse is not configured, table display and cell references might not work correctly.
 
@@ -67,6 +67,8 @@ This document is a reference for people using this hands-on to check required Sn
 - Every account provides `SYSTEM_COMPUTE_POOL_CPU` and `SYSTEM_COMPUTE_POOL_GPU`. A dedicated pool per role makes usage visible by role.
 - A Notebook service uses one node, and an ML Job submitted from a notebook uses at least one node. This hands-on deploys Streamlit to `SYSTEM_COMPUTE_POOL_CPU` so it does not occupy a dedicated-pool node. The dedicated pool has `MAX_NODES = 3`.
 - The CPU edition of Container Runtime 3.0 preinstalls `plotly`, `xgboost`, `torch`, and `scikit-learn`. Depending on the runtime version, `requirements.txt` installation may be unnecessary. EAI or Artifact Repository is needed to install pinned versions.
+- The optional local development and verification environment targets Python 3.11 only (`requires-python` in `pyproject.toml` is `>=3.11,<3.12`). Python 3.12 resolves other numpy and xgboost versions than `uv.lock`, so it was not verified.
+- `requirements.txt` pins `xgboost` 3.2.0 and `plotly` 7.1.0 but does not pin `torch`, because the Container Runtime preinstalls `torch 2.13.0+cpu`. `pyproject.toml` (for local use) pins `torch` 2.15.0. The verified `torch` versions are 2.15.0 locally and 2.13.0+cpu in the ML Job. The Container Runtime preinstalls `xgboost` 3.3.0, so running `pip install -r requirements.txt` replaces it with 3.2.0. It is normally unnecessary.
 - When both EAI and Artifact Repository are specified, packages are installed only through Artifact Repository. Installing packages from an external stage is not supported.
 
 ### 2.3 ML Jobs
@@ -74,7 +76,7 @@ This document is a reference for people using this hands-on to check required Sn
 - ML Jobs became GA on 2025-08-12 and require `snowflake-ml-python` 1.26.0 or newer.
 - Running in an existing environment requires DB and schema USAGE, `CREATE SERVICE` on the schema creating the Job, Compute Pool USAGE, payload-stage USAGE, and privileges on data and warehouse used.
 - Jobs (services) are created in the session's current DB and schema. This hands-on has the learner role own `PUBLIC` as well.
-- Adding packages through `pip_requirements` requires EAI. `job.result()` waits for completion and raises an exception on failure.
+- Adding packages through `pip_requirements` requires EAI. The retraining ML Job of 05 pins `xgboost==3.2.0` and `snowflake-ml-python==2.7.0` only when the EAI `DETECTION_ML_PYPI_ACCESS` exists (`common/jobs.py`); without the EAI it runs with the packages preinstalled in the container. `job.result()` waits for completion and raises an exception on failure.
 
 ### 2.4 Cortex AI Functions and Models
 
@@ -83,9 +85,9 @@ This document is a reference for people using this hands-on to check required Sn
 - GA models usable with `AWS_JP` include `claude-sonnet-4-6`, `claude-sonnet-4-5`, `claude-haiku-4-5`, `mistral-large3`, and `qwen3-32b`. `llama3.1-8b` is a GA text-generation model available in the Tokyo region. In 04b, `LLM_MODEL` is configurable, with guidance for model availability and configuration when a selected model is unavailable.
 - `AI_CLASSIFY` and text `AI_FILTER` are available in major regions including Tokyo and through cross-region inference. Models are retired through Legacy then End of life, so check availability if one cannot be used.
 
-### 2.5 P7-Z1 Workspace Runtime Verification (2026-11-19)
+### 2.5 Workspace Runtime Verification (2026-11-19)
 
-P7-Z1 created Notebook Projects as `DETECTION_ML_ROLE` without extra grants and ran them using `EXECUTE NOTEBOOK PROJECT`, `RUNTIME 'V3-CPU-PY3.12'`, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`. Japanese modules 00-07 all succeeded; English modules 04a, 04b, and 07 succeeded. English 00-03, 05, and 06 were not run through this Workspace route. The runtime probe reported Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0.
+The 2026-11-19 verification created Notebook Projects as `DETECTION_ML_ROLE` without extra grants and ran them using `EXECUTE NOTEBOOK PROJECT`, `RUNTIME 'V3-CPU-PY3.12'`, Compute Pool `DETECTION_ML_POOL`, and Warehouse `DETECTION_ML_WH`. Japanese modules 00-07 all succeeded; English modules 04a, 04b, and 07 succeeded. English 00-03, 05, and 06 were not run through this Workspace route. The runtime probe reported Python 3.12.16, `snowflake-ml-python` 2.5.0, and `xgboost` 3.3.0.
 
 Notebook Project objects are now called Code Bundles. The older Notebook Project syntax is an optional CI-style way to execute notebooks headlessly; see the [official `EXECUTE NOTEBOOK PROJECT` reference](https://docs.snowflake.com/en/sql-reference/sql/execute-notebook-project). `RUNTIME 'V3-CPU-PY3.12'` worked, while `'V3.0-CPU-PY3.12'` did not, as observed on 2026-11-19. The executed cell outputs cannot be retrieved through SQL, so this verifies completion but not output-value equality. Interactive browser operation in Snowsight remains unverified.
 
@@ -133,11 +135,12 @@ In trial accounts, EAI is unavailable and AI functions are disabled until a cred
 | Artifact Repository (packages) | Optional, for environments without trial or EAI support | Use preinstalled runtime versions or EAI. |
 | Code Bundle CLI (`snow bundle`), Python API, REST API, `WITH SPECIFICATION` | Not used | SQL `CREATE CODE BUNDLE` / `EXECUTE CODE BUNDLE` and `code_bundle.yml`. |
 | Code Bundle warehouse execution, `type: ml` | Not used | GA Compute Pool execution and GA `snowflake.ml.jobs`. |
-| SQL `CREATE/EXECUTE EXPERIMENT` (serverless Experiment) | Used by 07 | No built-in substitute for Optimize. Check the official page status and the 2026-11-19 run record before use. |
 | Streamlit restricted caller's rights | Not used | Owner's rights (default). [`troubleshooting.md`](../troubleshooting.md) describes that review-result writes use owner privileges. |
 | Model Registry `model_init_once`, and similar | Not used | - |
 
 For Model Monitor, `ANOMALY_DETECTION`, Task, Alert, and Streamlit in Workspaces, the documentation has no Preview label but this research did not identify a GA announcement. This material does not assert GA / Preview status; it only records that the capabilities were available as of November 2026. If Model Monitor is unavailable, use SQL PSI and Recall monitoring through `MONITORING.METRIC_HISTORY` and the `CHECK_DRIFT` Task.
+
+The GA / Preview status of the SQL `CREATE/EXECUTE EXPERIMENT` (serverless Experiments) that 07 uses is also not shown on the official pages (§6.5). Optimize has no built-in substitute, so check the latest official documentation and the 2026-11-19 run record before use.
 
 ---
 
@@ -149,11 +152,11 @@ For Model Monitor, `ANOMALY_DETECTION`, Task, Alert, and Streamlit in Workspaces
 | Trials do not provide EAI and disable AI capabilities by default | Package installation and LLM processing may be unavailable | **Implemented.** EAI is separated into optional `setup/01a_admin_pypi_access.sql`. README documents trial constraints. |
 | Container Runtime 3.0 preinstalls major packages | Some environments run without EAI | **Implemented.** EAI is optional; learners first check packages in their runtime. |
 | Notebook service default idle timeout is 24 hours | Compute Pool charges may continue unnecessarily | **Implemented.** README and notebooks instruct learners to choose a short idle timeout and stop services after use. |
-| Session policies can prohibit secondary roles in shared Workspaces | Shared environments may not reproduce | **Implemented.** A personal Workspace is the primary path; shared Workspace is optional. |
+| Session policies can prohibit secondary roles in shared Workspaces | Shared environments may not reproduce | **Implemented.** The one-command setup uses a shared Workspace and the manual setup uses a personal Workspace; if secondary-role restrictions prevent use of the shared Workspace, copy it to a personal Workspace ([notebooks/en/README.md](../../../notebooks/en/README.md#which-workspace-to-use)). |
 | Legacy Notebooks cannot run | Older CLI or SQL methods fail | **Implemented.** Uses Workspace Notebooks and Code Bundles, not `EXECUTE NOTEBOOK` or `snow notebook execute`. |
 | Running Notebook, ML Job, Streamlit, and Code Bundle together on one Pool can queue work | Affects duration and required nodes | **Implemented.** Dedicated Pool uses `MAX_NODES = 3`; Streamlit uses `SYSTEM_COMPUTE_POOL_CPU`. |
 | ML Lineage requires Enterprise; tags may also be edition-dependent | Parts of 06 may be unavailable | **Not implemented (documented constraint).** Enterprise Edition or higher is recommended; omit Lineage confirmation if unavailable. |
-| Notebook Project / Code Bundle can run notebooks headlessly but enables default and all secondary roles | Least-privilege verification could inadvertently use admin privileges | **P7-Z1 verified the legacy Notebook Project SQL syntax** with only `DETECTION_ML_ROLE`. Consult the current official documentation before using the newer Code Bundle path. |
+| Notebook Project / Code Bundle can run notebooks headlessly but enables default and all secondary roles | Least-privilege verification could inadvertently use admin privileges | **The 2026-11-19 verification covered the legacy Notebook Project SQL syntax** with only `DETECTION_ML_ROLE`. Consult the current official documentation before using the newer Code Bundle path. |
 | Alerts require administrator-granted `EXECUTE ALERT` | Alert creation and execution can fail | **Implemented.** `setup/01_admin_setup.sql` grants `EXECUTE ALERT`. |
 
 ---
@@ -164,10 +167,11 @@ For Model Monitor, `ANOMALY_DETECTION`, Task, Alert, and Streamlit in Workspaces
 2. Whether Standard Edition supports Feature Store (internal tags), Experiment Tracking, and Model Monitor.
 3. Explicit GA / Preview labeling for Model Monitor, `ANOMALY_DETECTION`, Task, Alert, and Streamlit in Workspaces.
 4. Model Monitor data-retention period.
-5. Whether schema OWNERSHIP alone permits `CREATE SNOWFLAKE.ML.ANOMALY_DETECTION`, `CREATE MODEL MONITOR`, `CREATE EXPERIMENT`, and `CREATE CODE BUNDLE`.
-6. Whether secondary roles are active in a Notebook session in a personal Workspace.
-7. Preinstalled packages varying by runtime version in Workspace Notebook services.
-8. Whether the API Integration used to create a Workspace from Git works in trial accounts.
+5. Whether secondary roles are active in a Notebook session in a personal Workspace.
+6. Preinstalled packages varying by runtime version in Workspace Notebook services.
+7. Whether the API Integration used to create a Workspace from Git works in trial accounts.
+
+The item previously listed as unverified, whether schema OWNERSHIP alone permits `CREATE SNOWFLAKE.ML.ANOMALY_DETECTION`, `CREATE MODEL MONITOR`, and `CREATE EXPERIMENT`, was confirmed in the 2026-11-19 verification: `DETECTION_ML_ROLE`, holding only the privileges granted by `setup/01_admin_setup.sql`, completed 00 through 07 in both Japanese and English (local Jupyter FULL runs). `CREATE CODE BUNDLE` (formerly Notebook Project) also worked for the same role in headless Workspace execution.
 
 ---
 
