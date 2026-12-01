@@ -8,29 +8,17 @@ Set SNOWFLAKE_WAREHOUSE to use a warehouse other than the user's default (the co
 
 import os
 import pathlib
-import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from common.sqlutil import split_statements  # noqa: E402
+
 
 def statements(text: str):
-    body = "\n".join(line for line in text.splitlines() if not line.strip().startswith("--"))
-    cur = ""
-    for part in re.split(r"(\$\$.*?\$\$)", body, flags=re.DOTALL):
-        if part.startswith("$$"):
-            cur += part
-            continue
-        segs = part.split(";")
-        for s in segs[:-1]:
-            cur += s
-            if cur.strip():
-                yield cur.strip()
-            cur = ""
-        cur += segs[-1]
-    if cur.strip():
-        yield cur.strip()
+    """Statements of an SQL file (see common.sqlutil.split_statements; a $$ ... $$ block stays one statement)."""
+    yield from split_statements(text)
 
 
 def main(paths):

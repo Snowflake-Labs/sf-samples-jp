@@ -9,12 +9,20 @@ class PrerequisiteError(RuntimeError):
     """Raised when a required table or model is missing."""
 
 
+_MISSING_MARKERS = ("does not exist", "not authorized", "insufficient privileges")
+
+
 def table_rows(session, fq_name: str) -> int:
-    """Row count of a table (or view). -1 if it does not exist."""
+    """Row count of a table (or view). -1 if it does not exist (or the role cannot see it).
+
+    Other errors (no active Warehouse, lost connection, ...) are not a missing table, so they are raised as they are.
+    """
     try:
         return session.sql(f"SELECT COUNT(*) FROM {fq_name}").collect()[0][0]
-    except Exception:  # noqa: BLE001  does not exist / no privilege
-        return -1
+    except Exception as e:  # noqa: BLE001
+        if any(m in str(e).lower() for m in _MISSING_MARKERS):
+            return -1
+        raise
 
 
 def require_tables(session, tables: dict[str, str], min_rows: int = 1) -> dict[str, int]:

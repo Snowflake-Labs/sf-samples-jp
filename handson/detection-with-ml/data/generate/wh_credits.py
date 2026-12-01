@@ -38,7 +38,7 @@ def generate(seed: int = SEED) -> pd.DataFrame:
         injected = np.zeros(n, dtype=bool)
         atype = np.array([None] * n, dtype=object)
         start = n - 183  # Second half: last 6 months
-        # About 12 events (by days): SPIKE 5, RUNAWAY 2 x (3-5 days), DROP 2
+        # 9 events (5 SPIKE, 2 RUNAWAY of 3-5 days each, 2 DROP) = 15-17 injected days per series with seed 42 (13-17 in principle)
         used = set()
 
         def pick(length=1):

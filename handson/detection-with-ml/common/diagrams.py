@@ -336,15 +336,32 @@ def flow(
                 "align": "center",
             }
         )
+    dashed_lines = []
     for e in edges:
         a, b = by_id[e["src"]], by_id[e["dst"]]
         x0, y0, x1, y1, lx, ly = _label_pos(e, a, b)
+        ax, ay = x0, y0
+        if e["dashed"]:
+            # An annotation arrow cannot be dashed: draw the shaft as a dashed shape and keep only a short arrowhead
+            dashed_lines.append(
+                {
+                    "type": "line",
+                    "xref": "x",
+                    "yref": "y",
+                    "x0": x0,
+                    "y0": y0,
+                    "x1": x1,
+                    "y1": y1,
+                    "line": {"color": e["color"], "width": 1.8, "dash": "dash"},
+                }
+            )
+            ax, ay = x1 - (x1 - x0) * 0.12, y1 - (y1 - y0) * 0.12
         anns.append(
             {
                 "x": x1,
                 "y": y1,
-                "ax": x0,
-                "ay": y0,
+                "ax": ax,
+                "ay": ay,
                 "xref": "x",
                 "yref": "y",
                 "axref": "x",
@@ -378,6 +395,7 @@ def flow(
         template="plotly_white",
         font={"family": _FONT, "size": font_size},
         annotations=anns,
+        shapes=dashed_lines,
         title={"text": title, "x": 0.01, "xanchor": "left"} if title else None,
         xaxis={"visible": False, "range": [xmin, xmax], "fixedrange": True},
         yaxis={

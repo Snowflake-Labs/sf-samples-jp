@@ -277,22 +277,57 @@ def _fill(t, rng, x: _Texts):
     )
 
 
+# The dev / holdout split of module 07 (common.llmops.split_select_sql) alternates the rows of each category in INQUIRY_ID
+# order. This generator keeps the two sides on different templates: DEV rows use the first ceil(n/2) templates of every
+# template pool and HOLDOUT rows the rest. The offsets must equal common.llmops.CATEGORY_OFFSET (checked by a test).
+SPLIT_OFFSET = {"HARASSMENT": 1, "MISLEADING_SOLICITATION": 1}
+
+
+def _shuffle_order(n: int, seed: int) -> np.ndarray:
+    """order[j] = the pre-shuffle row that ends up at final position j (the permutation of ``df.sample(frac=1)``)."""
+    return pd.Series(np.arange(n)).sample(frac=1, random_state=seed).to_numpy()
+
+
+def _sides(cats: list[str], seed: int) -> list[str]:
+    """"DEV" / "HOLDOUT" of every pre-shuffle row, as split_select_sql will split the shuffled table."""
+    pos = np.empty(len(cats), dtype=int)
+    pos[_shuffle_order(len(cats), seed)] = np.arange(len(cats))
+    sides = [""] * len(cats)
+    for cat in sorted(set(cats)):
+        rows = sorted((r for r, c in enumerate(cats) if c == cat), key=lambda r: pos[r])
+        for k, r in enumerate(rows, start=1):
+            sides[r] = "DEV" if (k + SPLIT_OFFSET.get(cat, 0)) % 2 == 1 else "HOLDOUT"
+    return sides
+
+
+def _template_index(idx: int, n: int, side: str) -> int:
+    """Map a drawn template index into the half of the pool that belongs to the side (the draw itself is unchanged)."""
+    if n < 2:
+        return idx
+    cut = (n + 1) // 2
+    return idx % cut if side == "DEV" else cut + idx % (n - cut)
+
+
 def generate(seed: int = SEED, lang: str = "ja") -> pd.DataFrame:
     if lang not in _TEXTS:
         raise ValueError(f'lang must be "ja" or "en" (got {lang!r})')
     x = _TEXTS[lang]
     rng = np.random.default_rng(seed)
+    n_none = N - sum(N_VIOL.values())
+    cats = [cat for cat in x.pools for _ in range(N_VIOL[cat])] + ["NONE"] * n_none
+    sides = _sides(cats, seed)
     rows = []
     for cat, (tmpl, para) in x.pools.items():
         k = N_VIOL[cat]
         for i in range(k):
             # About half of the violations are paraphrases (expressions with few keywords)
             pool = para if i % 2 == 0 else tmpl
-            rows.append((cat, _fill(pool[int(rng.integers(len(pool)))], rng, x)))
-    n_none = N - sum(N_VIOL.values())
+            idx = _template_index(int(rng.integers(len(pool))), len(pool), sides[len(rows)])
+            rows.append((cat, _fill(pool[idx], rng, x)))
     for i in range(n_none):
         pool = x.none_tricky if i % 8 == 0 else x.none_t
-        rows.append(("NONE", _fill(pool[int(rng.integers(len(pool)))], rng, x)))
+        idx = _template_index(int(rng.integers(len(pool))), len(pool), sides[len(rows)])
+        rows.append(("NONE", _fill(pool[idx], rng, x)))
     df = pd.DataFrame(rows, columns=["TRUE_CATEGORY", "BODY"])
 
     # Length adjustment (ja: 60-250 characters, en: 120-600 characters)
@@ -304,7 +339,7 @@ def generate(seed: int = SEED, lang: str = "ja") -> pd.DataFrame:
         return b[:max_len]
 
     df["BODY"] = df.BODY.map(adj)
-    df = df.sample(frac=1, random_state=seed).reset_index(drop=True)
+    df = df.iloc[_shuffle_order(len(df), seed)].reset_index(drop=True)
     df.insert(0, "INQUIRY_ID", [f"Q{i:04d}" for i in range(len(df))])
     df.insert(
         1,

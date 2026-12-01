@@ -121,7 +121,11 @@ def has_live_version(session, ws: str) -> bool:
             return False
         if "does not exist" in str(e).lower():  # the Workspace itself does not exist yet
             return False
-        raise
+        # Fail closed: an unrecognised message (the wording may change) must not be read as "no live version"
+        raise RuntimeError(
+            f"Could not tell whether {ws} has unpublished changes (a live version): {e}. "
+            "Check the Workspace in Snowsight; re-run with --force only if you are sure nobody has unpublished changes."
+        ) from e
     return True
 
 
@@ -170,7 +174,7 @@ def sync(session, ws: str, prune: bool = False, dry_run: bool = False, force: bo
     warning = role_warning(session.sql("SELECT CURRENT_ROLE()").collect()[0][0], ws)
     if warning:
         print(warning, file=sys.stderr)
-    if has_live_version(session, ws) and not force:
+    if not force and has_live_version(session, ws):
         raise UnpublishedChangesError(
             f"{ws} has a live version: someone has unpublished changes (uploads or draft edits). Syncing now would publish "
             "their changes with COMMIT and could overwrite their files. Ask them to publish or discard their changes, or re-run "

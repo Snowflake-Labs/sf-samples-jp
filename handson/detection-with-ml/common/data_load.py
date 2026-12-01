@@ -5,10 +5,12 @@ The random seed is fixed to 42, so re-running in the same environment produces t
 """
 
 import pathlib
+import re
 
 import pandas as pd
 
-from . import i18n
+from . import checks, i18n
+from .sqlutil import split_statements
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DB = "DETECTION_ML_STUDY"
@@ -59,6 +61,42 @@ def check_environment(session) -> None:
                 f"Missing schemas: {missing}. Run setup/01_admin_setup.sql",
             )
         )
+    for warning in owner_warnings(session):
+        print(warning)
+
+
+OWNED_SCHEMAS = ("REVIEW", "RESULTS", "MONITORING")
+
+
+def owner_warnings(session) -> list[str]:
+    """Warnings for tables in REVIEW / RESULTS / MONITORING that are not owned by the participant role.
+
+    Tables created while running as another role (typically ACCOUNTADMIN) are owned by it, and DETECTION_ML_ROLE (which the
+    review app and the task graph run as) cannot read them. Never raises: a failing SHOW is skipped.
+    """
+    from .session import PARTICIPANT_ROLE
+
+    out = []
+    for schema in OWNED_SCHEMAS:
+        try:
+            rows = session.sql(f"SHOW TABLES IN SCHEMA {DB}.{schema}").collect()
+        except Exception:  # noqa: BLE001, S112  a warning is optional: do not stop the setup
+            continue
+        wrong = sorted(
+            f"{r['name']} ({r['owner']})" for r in rows if str(r["owner"] or "").upper() != PARTICIPANT_ROLE
+        )
+        if wrong:
+            out.append(
+                i18n.t(
+                    f"注意: {DB}.{schema} の次の表は {PARTICIPANT_ROLE} 以外が所有しています: {', '.join(wrong)}。"
+                    f"レビュー画面やタスクグラフが「存在しないか権限がない」で失敗します。管理者が setup/01_admin_setup.sql を再実行すると、"
+                    f"所有者が {PARTICIPANT_ROLE} に移ります",
+                    f"Warning: these tables in {DB}.{schema} are not owned by {PARTICIPANT_ROLE}: {', '.join(wrong)}. "
+                    "The review app and the task graph will fail with 'does not exist or not authorized'. The administrator can "
+                    f"re-run setup/01_admin_setup.sql to move the ownership to {PARTICIPANT_ROLE}",
+                )
+            )
+    return out
 
 
 def write_table(session, df: pd.DataFrame, name: str, schema: str = "RAW") -> int:
@@ -77,18 +115,11 @@ def write_table(session, df: pd.DataFrame, name: str, schema: str = "RAW") -> in
 
 
 def run_sql_file(session, path) -> int:
-    """Run a ;-separated SQL file statement by statement (comment lines are dropped; not for Scripting blocks)."""
+    """Run a ;-separated SQL file statement by statement (comments are dropped; $$ blocks stay one statement)."""
     n = 0
-    # Drop comment lines before splitting (a ';' inside a comment must not split a statement) and again after it
-    # (a trailing comment such as ");  -- note" becomes the first line of the next chunk)
-    def strip(text):
-        return "\n".join(line for line in text.splitlines() if not line.strip().startswith("--")).strip()
-
-    for chunk in strip(pathlib.Path(path).read_text()).split(";"):
-        body = strip(chunk)
-        if body:
-            session.sql(body).collect()
-            n += 1
+    for stmt in split_statements(pathlib.Path(path).read_text()):
+        session.sql(stmt).collect()
+        n += 1
     return n
 
 
@@ -130,17 +161,81 @@ def load_images(session) -> dict[str, int]:
     return {"RAW.INSPECTION_IMAGES": session.table(f"{DB}.RAW.INSPECTION_IMAGES").count()}
 
 
-def load_all(session, tx_only: bool = False) -> dict[str, int]:
+def replaced_tables() -> list[str]:
+    """Tables that setup/02_tables.sql recreates (CREATE OR REPLACE): module results that a re-run erases.
+
+    The audit trail, review and inference tables (CREATE TABLE IF NOT EXISTS) keep their rows and are not listed.
+    """
+    sql = (ROOT / "setup" / "02_tables.sql").read_text()
+    return re.findall(r"CREATE OR REPLACE TABLE ([A-Z_]+\.[A-Z_]+)", sql)
+
+
+def existing_data(session, tx_only: bool = False) -> dict[str, int]:
+    """{table: rows} of the tables load_all would overwrite or recreate that already hold rows."""
+    names = [t for t in EXPECTED_ROWS if not tx_only or t in ("RAW.CUSTOMERS", "RAW.TRANSACTIONS")]
+    if not tx_only:
+        names += replaced_tables()
+    counts = {t: checks.table_rows(session, f"{DB}.{t}") for t in names}
+    return {t: n for t, n in counts.items() if n > 0}
+
+
+def results_with_rows(session) -> dict[str, int]:
+    """{table: rows} of the result tables that a re-run recreates (CREATE OR REPLACE) and that hold rows (work of later modules)."""
+    counts = {t: checks.table_rows(session, f"{DB}.{t}") for t in replaced_tables()}
+    return {t: n for t, n in counts.items() if n > 0}
+
+
+def data_is_loaded(session, tx_only: bool = False) -> bool:
+    """True when RAW (and FEATURES.TX_FEATURES) already hold exactly the expected rows, e.g. after setup_environment.py."""
+    names = [t for t in EXPECTED_ROWS if not tx_only or t in ("RAW.CUSTOMERS", "RAW.TRANSACTIONS")]
+    if any(checks.table_rows(session, f"{DB}.{t}") != EXPECTED_ROWS[t] for t in names):
+        return False
+    return checks.table_rows(session, f"{DB}.FEATURES.TX_FEATURES") == EXPECTED_ROWS["RAW.TRANSACTIONS"]
+
+
+def load_all(session, tx_only: bool = False, confirm_reset: bool = False) -> dict[str, int]:
     """Write the synthetic data to RAW, build FEATURES, and create the results / review / monitoring tables.
 
     The inquiries are written in both languages: RAW.INQUIRIES (Japanese) and RAW.INQUIRIES_EN (English).
 
     tx_only=True: rebuild only CUSTOMERS / TRANSACTIONS and FEATURES.TX_FEATURES.
-    Note: tx_only=False recreates the RESULTS / REVIEW / MONITORING tables, which erases the results of other modules.
+
+    Re-running is safe by default:
+    - RAW and FEATURES.TX_FEATURES already hold the expected rows (for example setup_environment.py loaded them) and no
+      result table holds rows: nothing is rebuilt (the data would be identical, seed 42); the tables of
+      setup/02_tables.sql are only ensured.
+    - A result table that a rebuild recreates (CREATE OR REPLACE, see replaced_tables) holds rows: stop unless
+      confirm_reset=True, because those rows would be erased. The audit trail / review / inference tables are never erased.
+    - confirm_reset=True: rebuild everything.
+    - Anything else (empty or incomplete data): build it.
     """
     from data.generate import customers_transactions, inquiries, wh_credits
 
     session.use_database(DB)
+    if not confirm_reset:
+        erased = {} if tx_only else results_with_rows(session)
+        if erased:
+            raise RuntimeError(
+                i18n.t(
+                    f"他のモジュールの結果があります: {erased}。再実行すると、これらの結果表（{', '.join(replaced_tables())}）が空に作り直されます。"
+                    "消してよい場合は confirm_reset=True（ノートブックでは CONFIRM_RESET = True）を指定してください",
+                    f"Results of other modules exist: {erased}. Re-running recreates these result tables "
+                    f"({', '.join(replaced_tables())}) as empty ones. If that is fine, pass confirm_reset=True "
+                    "(CONFIRM_RESET = True in the notebook)",
+                )
+            )
+        if data_is_loaded(session, tx_only):
+            print(
+                i18n.t(
+                    "データはすでにロード済みです（setup_environment.py など）。同じデータなので作り直しません",
+                    "The data is already loaded (for example by setup_environment.py). It would be identical, so it is not rebuilt",
+                )
+            )
+            if not tx_only:
+                run_sql_file(session, ROOT / "setup" / "02_tables.sql")
+            counts = {t: n for t, n in EXPECTED_ROWS.items() if not tx_only or t in ("RAW.CUSTOMERS", "RAW.TRANSACTIONS")}
+            counts["FEATURES.TX_FEATURES"] = EXPECTED_ROWS["RAW.TRANSACTIONS"]
+            return counts
     counts = {}
     if not tx_only:
         counts["RAW.WH_DAILY_CREDITS"] = write_table(session, wh_credits.generate(), "WH_DAILY_CREDITS")

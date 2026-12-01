@@ -12,6 +12,7 @@ Object names (schema MODELS; the English notebook adds the suffix ``_EN``):
 """
 
 import json
+import math
 import time
 from dataclasses import dataclass
 
@@ -21,7 +22,6 @@ from . import compliance_assets, i18n
 
 DB = "DETECTION_ML_STUDY"
 SCHEMA = "MODELS"
-SEED = 42
 LABELS = ("PII_EXPOSURE", "HARASSMENT", "IMPROPER_REQUEST", "MISLEADING_SOLICITATION", "NONE")
 
 # Business-cost metric: what a judgement is worth (the cost of a miss is larger than the cost of a false alarm)
@@ -31,7 +31,8 @@ SCORE_MATCH, SCORE_WRONG_CATEGORY, SCORE_FALSE_POSITIVE, SCORE_MISS = 1.0, 0.5, 
 GATE_MIN_GAIN = 0.02
 GATE_MAX_COST = 5.0  # cost_compared_to_seed of the candidate must not exceed this
 DEGRADE_ALERT = 0.05  # the new-arrival slice of the holdout scoring this much below the original rows triggers the optimization
-BASELINE_EPS = 0.01  # a best custom function worse than the built-in baseline by more than this -> adopt the built-in function
+GATE_MAX_SLICE_DROP = 0.05  # the new-arrival slice of the holdout may score at most this much below production's (guardrail, like module 06's segment criterion)
+BASELINE_EPS = GATE_MIN_GAIN  # a best custom function worse than the built-in baseline by more than this -> adopt the built-in function (the same 0.02 as the gate's gain)
 
 V1_MODEL = "llama3.1-8b"
 REFLECTION_MODEL = "claude-sonnet-4-6"
@@ -118,22 +119,50 @@ def business_score(expected: str, predicted: str) -> float:
     return SCORE_MISS
 
 
-def gate_decision(prod_score: float, cand_score: float, cost: float | None) -> tuple[bool, str]:
-    """Promotion gate: the candidate must beat production by GATE_MIN_GAIN and cost at most GATE_MAX_COST times the seed.
+def gate_decision(
+    prod_score: float,
+    cand_score: float,
+    cost: float | None,
+    prod_slice: float | None = None,
+    cand_slice: float | None = None,
+) -> tuple[bool, str]:
+    """Promotion gate: the candidate must beat production by GATE_MIN_GAIN, cost at most GATE_MAX_COST times the seed,
+    and (when the slice scores are given) not score more than GATE_MAX_SLICE_DROP below production on the new-arrival slice.
 
+    The slice criterion is a guardrail like the segment criterion of module 06: an overall gain must not hide a drop on the
+    slice that caused the degradation. It is skipped (and says so) when a slice score is missing.
     Returns (passed, reason text in the current language).
     """
     gain = cand_score - prod_score
     cost_txt = i18n.t("不明", "unknown") if cost is None else f"{cost:.2f}"
     ok_gain = gain >= GATE_MIN_GAIN - 1e-9
     ok_cost = cost is not None and cost <= GATE_MAX_COST
+    if prod_slice is None or cand_slice is None:
+        ok_slice = True
+        slice_ja, slice_en = "新着スライス: 未評価", "new-arrival slice: not evaluated"
+    else:
+        slice_gain = cand_slice - prod_slice
+        ok_slice = slice_gain >= -GATE_MAX_SLICE_DROP - 1e-9
+        slice_ja = f"新着スライスの変化 {slice_gain:+.3f}（基準 {-GATE_MAX_SLICE_DROP:+.2f} 以上: {'OK' if ok_slice else 'NG'}）"
+        slice_en = f"new-arrival slice change {slice_gain:+.3f} (needs >= {-GATE_MAX_SLICE_DROP:+.2f}: {'OK' if ok_slice else 'NG'})"
     reason = i18n.t(
         f"改善幅 {gain:+.3f}（基準 +{GATE_MIN_GAIN:.2f} 以上: {'OK' if ok_gain else 'NG'}）、"
-        f"費用 {cost_txt} 倍（基準 {GATE_MAX_COST:.1f} 倍以下: {'OK' if ok_cost else 'NG'}）",
+        f"費用 {cost_txt} 倍（基準 {GATE_MAX_COST:.1f} 倍以下: {'OK' if ok_cost else 'NG'}）、{slice_ja}",
         f"gain {gain:+.3f} (needs >= +{GATE_MIN_GAIN:.2f}: {'OK' if ok_gain else 'NG'}), "
-        f"cost {cost_txt}x the seed (needs <= {GATE_MAX_COST:.1f}x: {'OK' if ok_cost else 'NG'})",
+        f"cost {cost_txt}x the seed (needs <= {GATE_MAX_COST:.1f}x: {'OK' if ok_cost else 'NG'}), {slice_en}",
     )
-    return bool(ok_gain and ok_cost), reason
+    return bool(ok_gain and ok_cost and ok_slice), reason
+
+
+def slice_score(detail: pd.DataFrame, id_prefix: str = "N") -> float:
+    """Mean business score (``metric_score``) of the evaluation rows whose INQUIRY_ID starts with ``id_prefix`` (new arrivals: "N").
+
+    ``detail`` is an ``eval_detail`` frame that went through ``with_inquiry_id``. Raises if no row matches.
+    """
+    rows = detail[detail.INQUIRY_ID.str.startswith(id_prefix)]
+    if rows.empty:
+        raise ValueError(f"no evaluation row has an INQUIRY_ID starting with {id_prefix!r}")
+    return float(rows.metric_score.mean())
 
 
 def mean(values) -> float:
@@ -143,8 +172,8 @@ def mean(values) -> float:
 
 
 def quote_literal(text: str) -> str:
-    """Single-quoted SQL string literal."""
-    return "'" + text.replace("'", "''") + "'"
+    """Single-quoted SQL string literal. In Snowflake a backslash inside one is an escape character, so it is doubled too."""
+    return "'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 def function_body(model: str, prompt: str) -> str:
@@ -339,13 +368,6 @@ def query(session, sql: str) -> pd.DataFrame:
     return _retry(lambda: session.sql(sql).to_pandas())
 
 
-def dollar_literal(text: str) -> str:
-    """Dollar-quoted SQL string literal (backslashes and quotes inside are kept as they are)."""
-    if "$$" in text:
-        raise ValueError("text must not contain $$")
-    return f"$${text}$$"
-
-
 def create_function(session, fqn: str, body_expr: str) -> None:
     session.sql(create_function_sql(fqn, body_expr)).collect()
 
@@ -378,9 +400,21 @@ def reset_dataset(session, ds_fqn: str) -> None:
 
 
 def add_version(session, ds_fqn: str, version: str, select_sql: str) -> int:
-    """Add an immutable dataset version from a query. A version cannot be added twice, so an existing one is dropped first."""
+    """Add an immutable dataset version from a query and return its row count.
+
+    A version never changes once it exists, so that "this score was measured on that version" stays true. An existing
+    version is therefore not replaced: this raises instead. Re-create the dataset (``reset_dataset``) to start over, or add
+    the data as a new version name.
+    """
     if version in dataset_versions(session, ds_fqn):
-        session.sql(f"ALTER DATASET {ds_fqn} DROP VERSION {quote_literal(version)}").collect()
+        raise ValueError(
+            i18n.t(
+                f"{ds_fqn} には版 {version} が既にあります。データセットの版は変更できません（上書きすると、その版で測った点数の根拠が消えます）。"
+                "最初からやり直すときは、データセットを作り直すステップ（ステップ 5）から実行し、続きの周回では新しい版名（v3 など）で追加してください",
+                f"{ds_fqn} already has version {version}. A dataset version is immutable (overwriting it would remove the basis of the scores measured on it). "
+                "To start over, run from the step that re-creates the datasets (Step 5); for a later lap, add the data under a new version name (such as v3)",
+            )
+        )
     session.sql(f"ALTER DATASET {ds_fqn} ADD VERSION {quote_literal(version)} FROM ({select_sql})").collect()
     return dataset_row_count(session, ds_fqn, version)
 
@@ -420,6 +454,17 @@ def experiment_info(session, fqn: str) -> tuple[str, dict]:
     return (row["execution_status"] or ""), summary
 
 
+NOT_VISIBLE_GRACE_S = 60  # how long a just-created experiment may stay invisible before "does not exist" is taken as real
+
+
+def _not_visible_yet(e: Exception, waited_s: float = 0.0) -> bool:
+    """True for the errors of a just-created experiment that is not visible yet (worth polling again).
+
+    Only within NOT_VISIBLE_GRACE_S of the start of the wait: "does not exist or not authorized" is also what a missing
+    privilege looks like, and waiting for it until the timeout (15-25 minutes) would hide the cause."""
+    return waited_s <= NOT_VISIBLE_GRACE_S and any(m in str(e).lower() for m in ("does not exist", "not found"))
+
+
 def wait_eval(session, fqn: str, n_runs: int, timeout_s: int = 900, poll_s: int = 10, verbose: bool = True) -> pd.DataFrame:
     """Wait until the evaluation is COMPLETED and n_runs EVAL runs have a score. Raises on failure or on timeout.
 
@@ -430,7 +475,9 @@ def wait_eval(session, fqn: str, n_runs: int, timeout_s: int = 900, poll_s: int 
         try:
             state = execution_state(experiment_info(session, fqn)[0])
             df = runs(session, fqn)
-        except Exception:  # noqa: BLE001  (the experiment may not be visible yet)
+        except Exception as e:  # noqa: BLE001
+            if not _not_visible_yet(e, time.time() - t0):  # privilege / syntax errors will not go away by waiting
+                raise
             state, df = "running", pd.DataFrame()
         failed_run = not df.empty and (df.STATUS == "FAILED").any()
         if state == "failed" or failed_run:
@@ -455,7 +502,9 @@ def wait_optimization(session, fqn: str, timeout_s: int = 1500, poll_s: int = 10
         try:
             status, summary = experiment_info(session, fqn)
             state = execution_state(status)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            if not _not_visible_yet(e, time.time() - t0):  # privilege / syntax errors will not go away by waiting
+                raise
             state, summary = "running", {}
         if state == "failed":
             raise RuntimeError(failed_message(fqn))
@@ -511,7 +560,10 @@ def eval_detail(session, fqn: str, run: str = "EVAL_1") -> pd.DataFrame:
         ).collect()
     finally:
         if prev_db and prev_schema:
-            session.sql(f"USE SCHEMA {prev_db}.{prev_schema}").collect()
+            try:
+                session.sql(f"USE SCHEMA {prev_db}.{prev_schema}").collect()
+            except Exception:  # noqa: BLE001, S110  never hide the error of the query above
+                pass
     return pd.DataFrame([json.loads(r["V"]) for r in rows])
 
 
@@ -588,10 +640,11 @@ def pick_candidate(df: pd.DataFrame, max_cost: float = GATE_MAX_COST) -> str | N
 def judge_sql(n: Names, fn: str, version: str, source_sql: str, name_label: str | None = None) -> str:
     """INSERT the judgements of an AI function for the rows of source_sql (INQUIRY_ID, BODY, TRUE_CATEGORY, POOL)."""
     labels = ", ".join(quote_literal(x) for x in LABELS)
+    violation_labels = ", ".join(quote_literal(x) for x in LABELS[:4])  # INVALID (an unusable output) is not a violation prediction
     fn_label = name_label or fn.split(".")[-1]
     return f"""INSERT INTO {n.judgements}
   (INQUIRY_ID, FUNCTION_NAME, FUNCTION_VERSION, PRED_CATEGORY, PRED_VIOLATION, TRUE_CATEGORY, IS_VIOLATION, POOL)
-SELECT INQUIRY_ID, {quote_literal(fn_label)}, {quote_literal(version)}, PRED, PRED <> 'NONE',
+SELECT INQUIRY_ID, {quote_literal(fn_label)}, {quote_literal(version)}, PRED, PRED IN ({violation_labels}),
        TRUE_CATEGORY, TRUE_CATEGORY <> 'NONE', POOL
 FROM (
   SELECT INQUIRY_ID, TRUE_CATEGORY, POOL, IFF(OUT IN ({labels}), OUT, 'INVALID') AS PRED
@@ -625,11 +678,12 @@ def enqueue_sql(n: Names, lang: str, audit_every: int = 4, version: str = "V1") 
     return f"""INSERT INTO {n.queue} (INQUIRY_ID, POOL, PRED_CATEGORY, QUEUE_REASON)
 SELECT j.INQUIRY_ID, j.POOL, j.PRED_CATEGORY,
        CASE WHEN j.PRED_VIOLATION THEN 'PRED_VIOLATION'
+            WHEN j.PRED_CATEGORY = 'INVALID' THEN 'INVALID_OUTPUT'
             WHEN a.{rule_hit_sql(lang)} THEN 'RULE_HIT'
             ELSE 'AUDIT_SAMPLE' END
 FROM {n.judgements} j JOIN {n.new} a USING (INQUIRY_ID)
 WHERE j.POOL = 'REVIEW_POOL' AND j.FUNCTION_VERSION = {quote_literal(version)}
-  AND (j.PRED_VIOLATION OR a.{rule_hit_sql(lang)} OR MOD(HASH(j.INQUIRY_ID), {int(audit_every)}) = 0)"""
+  AND (j.PRED_VIOLATION OR j.PRED_CATEGORY = 'INVALID' OR a.{rule_hit_sql(lang)} OR MOD(HASH(j.INQUIRY_ID), {int(audit_every)}) = 0)"""
 
 
 def review_sql(n: Names) -> str:
@@ -641,6 +695,8 @@ WHERE q.INQUIRY_ID = a.INQUIRY_ID AND q.STATUS = 'OPEN'"""
 
 
 def log_metric(session, version: str, name: str, value: float, period: str) -> None:
+    if value is None or not math.isfinite(float(value)):  # 'nan' / 'inf' are not valid SQL numbers
+        raise ValueError(f"metric {name} for {version} is not a finite number: {value!r}")
     session.sql(
         f"INSERT INTO {DB}.MONITORING.METRIC_HISTORY (PERIOD, MODEL_VERSION, METRIC_NAME, METRIC_VALUE) "
         f"SELECT {quote_literal(period)}, {quote_literal(version)}, {quote_literal(name)}, {float(value)}"

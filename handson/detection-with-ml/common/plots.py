@@ -90,7 +90,7 @@ def plot_pr_curve(df, label, score, fig=None, name=None, row=None, col=None, tit
             line={
                 "color": C_BLUE,
                 "width": 2.5,
-                "shape": "linear" if thinned else "hv",
+                "shape": "linear" if thinned else "vh",  # Average Precision uses the Precision at the right end of each step
             },
             name=f"{name or score} (PR-AUC={pr_auc(df, label, score):.3f})",
             customdata=thr,

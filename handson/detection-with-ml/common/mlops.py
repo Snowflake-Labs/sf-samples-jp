@@ -34,14 +34,19 @@ def psi(expected, actual, bins: int = 10, eps: float = 1e-4, edges=None) -> floa
 
 
 def recall_at_precision(df: pd.DataFrame, label: str, score: str, min_p: float = 0.5):
-    """Maximum Recall within the range where Precision >= min_p (checked by growing the count in descending score order)."""
+    """Maximum Recall within the range where Precision >= min_p (checked by growing the count in descending score order).
+
+    Only the end of each group of tied scores is a possible cut (a threshold takes all tied rows together), so many ties
+    cannot inflate the Recall.
+    """
     d = df.sort_values(score, ascending=False, kind="mergesort")
     y = d[label].to_numpy().astype(bool)
     if y.sum() == 0:
         return 0.0
+    sc = d[score].to_numpy().astype(float)
     tp = np.cumsum(y)
     prec = tp / np.arange(1, len(y) + 1)
-    ok = prec >= min_p
+    ok = (prec >= min_p) & np.r_[sc[1:] != sc[:-1], True]
     return float(tp[ok].max() / y.sum()) if ok.any() else 0.0
 
 

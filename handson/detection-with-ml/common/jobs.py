@@ -12,7 +12,8 @@ PYPI_EAI = "DETECTION_ML_PYPI_ACCESS"
 # Align the snowflake-ml-python version between the Job container and the notebook / local environment
 # (same as requirements.txt)
 ML_VERSION = "2.7.0"
-RETRAIN_REQUIREMENTS = ["xgboost", f"snowflake-ml-python=={ML_VERSION}"]
+XGBOOST_VERSION = "3.2.0"  # the version verified locally (requirements.txt)
+RETRAIN_REQUIREMENTS = [f"xgboost=={XGBOOST_VERSION}", f"snowflake-ml-python=={ML_VERSION}"]
 
 
 def submit(

@@ -95,9 +95,7 @@ def list_versions(session, name):
 
 
 def holds_alias(session, name, version, alias="PRODUCTION"):
-    return alias_version(session, name, alias) == version or (
-        (alias_version(session, name, alias) or "").upper() == version.upper()
-    )
+    return (alias_version(session, name, alias) or "").upper() == version.upper()
 
 
 def _user_aliases(session, name, version):
@@ -116,22 +114,44 @@ def _user_aliases(session, name, version):
 
 
 def set_alias(session, name, version, alias):
-    """Attach alias to version. A version can hold only one alias, so any other alias on it is removed."""
+    """Attach alias to version. A version can hold only one alias, so any other alias on it is removed.
+
+    The alias has to be released from its current version before it is set (it cannot sit on two versions), so a failure
+    in between would leave the alias unattached. Every UNSET that succeeded is therefore undone (best effort) when a
+    later statement fails, and the original error is re-raised.
+    Returns the version that held the alias before (None if none).
+    """
     cur = alias_version(session, name, alias)
     if cur == version:
         return cur
-    if any(a.upper() != alias.upper() for a in _user_aliases(session, name, version)):
-        session.sql(
-            f"ALTER MODEL {DB}.{SCHEMA}.{name} VERSION {version} UNSET ALIAS"
-        ).collect()
-    if cur:
-        session.sql(
-            f"ALTER MODEL {DB}.{SCHEMA}.{name} VERSION {cur} UNSET ALIAS"
-        ).collect()
-    session.sql(
-        f"ALTER MODEL {DB}.{SCHEMA}.{name} VERSION {version} SET ALIAS = {alias}"
-    ).collect()
+    model = f"{DB}.{SCHEMA}.{name}"
+    released = []  # (version, alias) pairs to restore on failure
+    try:
+        for a in _user_aliases(session, name, version):
+            if a.upper() != alias.upper():
+                session.sql(f"ALTER MODEL {model} VERSION {version} UNSET ALIAS").collect()
+                released.append((version, a))
+        if cur:
+            session.sql(f"ALTER MODEL {model} VERSION {cur} UNSET ALIAS").collect()
+            released.append((cur, alias))
+        session.sql(f"ALTER MODEL {model} VERSION {version} SET ALIAS = {alias}").collect()
+    except Exception:
+        for v, a in reversed(released):
+            try:
+                session.sql(f"ALTER MODEL {model} VERSION {v} SET ALIAS = {a}").collect()
+            except Exception:  # noqa: BLE001, S110  best effort; the original error is what matters
+                pass
+        raise
     return cur
+
+
+def set_alias_logged(session, name, version, alias, reason, action="RESET"):
+    """set_alias plus a PROMOTION_LOG row (only when the alias actually moves). For operations that are neither a
+    promotion nor a rollback decision (resetting the demo state), so that every alias move leaves a record."""
+    prev = set_alias(session, name, version, alias)
+    if prev != version:
+        _log(session, action, name, prev, version, alias, reason)
+    return prev
 
 
 def promote(session, name, version, reason, alias="PRODUCTION"):
@@ -206,18 +226,7 @@ def log_or_replace(
         for v in m.versions()
         if v.version_name.upper() != version.upper()
     ]
-    rows = session.sql(f"SHOW VERSIONS IN MODEL {DB}.{SCHEMA}.{name}").collect()
-    aliases = []
-    for r in rows:
-        d = r.as_dict()
-        if d["name"].upper() == version.upper():
-            import json
-
-            aliases = [
-                a
-                for a in json.loads(d.get("aliases") or "[]")
-                if a.upper() not in ("FIRST", "LAST", "DEFAULT")
-            ]
+    aliases = _user_aliases(session, name, version)
     if not others:
         if not allow_drop:
             raise ValueError(
@@ -231,7 +240,7 @@ def log_or_replace(
     else:
         if m.default.version_name.upper() == version.upper():
             m.default = others[0]
-        for a in aliases:
+        if aliases:  # a version holds at most one alias, so one UNSET releases it
             session.sql(
                 f"ALTER MODEL {DB}.{SCHEMA}.{name} VERSION {version} UNSET ALIAS"
             ).collect()

@@ -15,7 +15,10 @@ Up to 2 TEST images each of TP / FN / FP / TN (chosen by a fixed rule) are writt
 the input, the reconstruction and the error map. The trained model is registered in the Model Registry (MODELS.INSPECTION_AE).
 Example: python train_image_autoencoder.py --epochs 30
 
-This script is self-contained (it imports nothing from the repository), so it can be submitted as a single file.
+This script is self-contained (it imports nothing from the repository at module level; only the local-run fallback of get_session()
+imports common.session when it is run from a checkout), so it can be submitted as a single file.
+Re-running with an existing --model-version needs --replace-existing: only that version is replaced. The Registry cannot delete
+the only version of a model, so when it is the only one the whole model (this script's own INSPECTION_AE) is recreated.
 """
 
 import argparse
@@ -226,18 +229,36 @@ def get_session():
         return get_active_session()
     except Exception:  # noqa: BLE001, S110  No active session (local run): fall through to the next option
         pass
-    try:
-        from snowflake.ml.utils.connection_params import SnowflakeLoginOptions
-
-        return Session.builder.configs(SnowflakeLoginOptions()).create()
-    except Exception:  # noqa: BLE001  For local runs (key-pair authentication; the keychain is not used)
+    try:  # Local run from the repository: key-pair authentication (the keychain is not used)
         import os
         import sys
 
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root (jobs/ -> ..)
         from common.session import local_connection_config
+    except ImportError:  # submitted without the repository (flat file / directory): use the container's login options
+        from snowflake.ml.utils.connection_params import SnowflakeLoginOptions
 
-        return Session.builder.configs(local_connection_config()).create()
+        return Session.builder.configs(SnowflakeLoginOptions()).create()
+    return Session.builder.configs(local_connection_config()).create()
+
+
+TABLE_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*){0,2}")
+
+
+def check_table_name(name: str) -> str:
+    """Table names are interpolated into SQL text: accept only (DB.)(SCHEMA.)TABLE identifiers."""
+    if not TABLE_NAME_RE.fullmatch(name):
+        raise ValueError(f"invalid table name: {name!r}")
+    return name
+
+
+def model_versions(session, model_name: str) -> list[str]:
+    """Upper-case version names of the model ([] if the model does not exist yet)."""
+    try:
+        rows = session.sql(f"SHOW VERSIONS IN MODEL {DB}.MODELS.{model_name}").collect()
+    except Exception:  # noqa: BLE001  the model does not exist yet
+        return []
+    return [r.as_dict()["name"].upper() for r in rows]
 
 
 def write_samples(session, samples: pd.DataFrame, table: str) -> None:
@@ -277,10 +298,15 @@ def main(argv=None, session=None):
     ap.add_argument("--threshold-quantile", type=float, default=0.99)
     ap.add_argument("--border", type=int, default=BORDER, help="pixels ignored at every image edge when scoring (0 = whole image)")
     ap.add_argument("--train-limit", type=int, default=0, help="use only the first N TRAIN images (0 = all)")
+    ap.add_argument("--replace-existing", action="store_true", help="replace the model version if it already exists (only that version)")
     a = ap.parse_args(argv)
     for name in (a.model_name, a.model_version):  # these are interpolated into SQL text
         if not re.fullmatch(r"[A-Za-z0-9_]+", name):
             raise ValueError(f"model name / version must match [A-Za-z0-9_]+ (got {name!r})")
+    for table in (a.images_table, a.out_table, a.samples_table):  # these are interpolated into SQL text
+        check_table_name(table)
+    if len(a.out_table.split(".")) != 3 or len(a.samples_table.split(".")) != 3:
+        raise ValueError("--out-table / --samples-table must be fully qualified (DB.SCHEMA.TABLE)")
     if not 0 <= a.border <= 8:
         raise ValueError(f"--border must be between 0 and 8 (got {a.border})")
 
@@ -291,6 +317,12 @@ def main(argv=None, session=None):
 
     session = session or get_session()
     session.sql("USE WAREHOUSE DETECTION_ML_WH").collect()
+    existing = model_versions(session, a.model_name)
+    if a.model_version.upper() in existing and not a.replace_existing:
+        raise SystemExit(
+            f"{a.model_name} {a.model_version} already exists. Pass --replace-existing to replace that version "
+            "(other versions are kept), or use another --model-version"
+        )
     df = session.sql(
         "SELECT IMAGE_ID, SPLIT, PIXELS, IS_DEFECT, DEFECT_TYPE, BBOX_X, BBOX_Y, BBOX_W, BBOX_H "
         f"FROM {a.images_table} ORDER BY IMAGE_ID"
@@ -373,10 +405,15 @@ def main(argv=None, session=None):
         reg = Registry(session, database_name=DB, schema_name="MODELS")
         scorer = ImageScorer(ae, a.topk, a.border).eval()
         sample = torch.from_numpy(x_all[:100])
-        try:  # Recreate so that the job can be re-run
-            reg.delete_model(a.model_name)  # The only version cannot be deleted alone, so delete the whole model
-        except Exception:  # noqa: BLE001, S110
-            pass
+        if a.model_version.upper() in model_versions(session, a.model_name):  # --replace-existing was checked above
+            others = [v for v in model_versions(session, a.model_name) if v != a.model_version.upper()]
+            if others:  # replace only this version
+                model = reg.get_model(a.model_name)
+                if model.default.version_name.upper() == a.model_version.upper():
+                    model.default = others[0]
+                model.delete_version(a.model_version)
+            else:  # the Registry cannot delete the only version of a model: recreate this script's own model
+                reg.delete_model(a.model_name)
         # log_model prints the inferred signature (1,024 input columns) and progress bars; keep them out of the job log,
         # because get_logs() returns only the last ~1,000 lines and they would push the training lines out
         logging.disable(logging.CRITICAL)  # the container's logging handlers write to the original stderr, which redirect_stderr does not catch

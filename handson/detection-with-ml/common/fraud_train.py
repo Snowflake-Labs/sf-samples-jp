@@ -52,7 +52,7 @@ def stable_order(df: pd.DataFrame, key: str = "TX_ID") -> pd.DataFrame:
 
 
 def prepare(df: pd.DataFrame) -> pd.DataFrame:
-    """Convert features to numeric (boolean -> int). Column names stay upper-case."""
+    """Select FEATURES and convert them to float64 (boolean / object columns go through float). Column names stay upper-case."""
     out = df[FEATURES].copy()
     for c in out.columns:
         out[c] = (

@@ -7,7 +7,10 @@
 #
 # Verified versions (verified from a local Jupyter connected to Snowflake; see "Verification status" in the README):
 #   snowflake-ml-python 2.7.0 / snowflake-snowpark-python 1.56 / xgboost 3.2.0 / torch 2.15.0 / plotly 7.1.0 / scikit-learn 1.9.1
+# Verified torch versions: 2.15.0 locally, 2.13.0+cpu in the ML Job container (module 04a log).
+# torch is not pinned here on purpose: the Container Runtime already has torch, and `pip install -r` with a pin would replace it
+# (possibly with a build that is not the CPU one). xgboost and plotly are pinned to the verified versions.
 # The local environment is managed with uv (pyproject.toml and uv.lock; see "Step 5" in the README).
-xgboost
+xgboost==3.2.0
 torch
-plotly
+plotly==7.1.0

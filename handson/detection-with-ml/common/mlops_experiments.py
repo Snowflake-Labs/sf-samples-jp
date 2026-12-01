@@ -26,14 +26,19 @@ def _load_set(session, fs, base, agg, periods):
 
 
 def run_all(session, fs, base, agg, threshold=0.5):
-    """Execute the three runs and record metrics in the Experiment. Returns a DataFrame of the metrics."""
+    """Execute the three runs and record metrics in the Experiment (re-created on every call). Returns a DataFrame of the metrics.
+
+    The training / evaluation sets are pulled into pandas (about 0.23M rows in total) because the XGBoost training and the
+    promotion metrics run in this process; everything else stays in Snowflake.
+    """
     import pandas as pd
 
     exp = ExperimentTracking(session, database_name=DB, schema_name="MODELS")
     try:
         exp.delete_experiment(EXP)  # avoid run-name collisions on re-run
-    except Exception:  # noqa: BLE001, S110 (when it does not exist)
-        pass
+    except Exception as e:  # noqa: BLE001
+        if not any(m in str(e).lower() for m in ("does not exist", "not found")):  # a missing experiment is fine; a privilege error is not
+            raise
     exp.set_experiment(EXP)
     labels = session.table(f"{DB}.REVIEW.LABELS").to_pandas()
     lab = dict(zip(labels.TX_ID, labels.IS_FRAUD.astype(bool)))
@@ -41,10 +46,10 @@ def run_all(session, fs, base, agg, threshold=0.5):
     cache = {}
     rows = []
     for name, periods, use_labels, params in RUNS:
-        t0 = time.time()
         key = tuple(periods)
-        if key not in cache:
+        if key not in cache:  # the Feature Store load is paid once per set of periods and is not part of train_sec
             cache[key] = _load_set(session, fs, base, agg, periods)
+        t0 = time.time()
         df = train.stable_order(cache[key])
         if use_labels:
             df["IS_FRAUD"] = [lab.get(t, y) for t, y in zip(df.TX_ID, df.IS_FRAUD)]

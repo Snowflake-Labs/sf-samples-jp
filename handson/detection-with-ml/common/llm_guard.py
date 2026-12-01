@@ -28,14 +28,17 @@ _PRIVILEGE_KEYS = (
     "insufficient",
     "permission",
 )
-_MODEL_KEYS = (
-    "model",
+_MODEL_KEYS = (  # specific phrases: bare words such as "model", "unknown" or "cross" also appear in unrelated errors
+    "model not",
+    "model is not",
+    "unknown model",
+    "invalid model",
     "not found",
-    "unknown",
     "unavailable",
     "not supported",
     "region",
-    "cross",
+    "cross-region",
+    "cross region",
 )
 _CAPACITY_KEYS = (
     "rate limit",
@@ -43,7 +46,10 @@ _CAPACITY_KEYS = (
     "quota",
     "capacity",
     "too many",
-    "429",
+    "http 429",
+    "status 429",
+    "status code 429",
+    "error 429",
     "timeout",
     "timed out",
 )

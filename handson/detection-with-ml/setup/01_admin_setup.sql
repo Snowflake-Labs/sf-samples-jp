@@ -103,7 +103,18 @@ GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE DETECTION_ML_WH TO ROLE DETECTION_ML_
 GRANT USAGE, MONITOR, OPERATE ON COMPUTE POOL DETECTION_ML_POOL TO ROLE DETECTION_ML_ROLE;
 
 -- System compute pool used by Streamlit (container runtime); one node hosts multiple apps and does not take nodes from DETECTION_ML_POOL
-GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
+-- If the account has no such pool, the grant is skipped (a plain GRANT would stop this file here and skip the privileges below);
+-- only the review app (module 05) needs it, so deploy it on another pool in that case
+EXECUTE IMMEDIATE $$
+BEGIN
+  SHOW COMPUTE POOLS LIKE 'SYSTEM_COMPUTE_POOL_CPU';
+  IF ((SELECT COUNT(*) FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()))) > 0) THEN
+    GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE DETECTION_ML_ROLE;
+    RETURN 'Granted USAGE on SYSTEM_COMPUTE_POOL_CPU';
+  END IF;
+  RETURN 'SYSTEM_COMPUTE_POOL_CPU was not found: the grant was skipped (the review app of module 05 cannot be deployed there)';
+END;
+$$;
 
 -- Account-level privileges (needed to run Tasks and Alerts in module 06; only ACCOUNTADMIN can grant EXECUTE ALERT)
 GRANT EXECUTE TASK ON ACCOUNT TO ROLE DETECTION_ML_ROLE;

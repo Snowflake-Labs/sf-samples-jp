@@ -9,14 +9,19 @@ Steps (each can be skipped; running the script twice is safe, but it resets the 
 
 Usage:
   uv run python scripts/setup_environment.py --admin-warehouse <warehouse> [--lang ja|en|both] [--with-pypi]
-        [--skip-admin] [--skip-data] [--skip-workspaces] [--skip-app] [--no-prune] [--dry-run]
+        [--skip-admin] [--skip-data] [--skip-workspaces] [--skip-app] [--no-prune] [--confirm-reset] [--dry-run]
   --dry-run  print the plan without connecting to Snowflake (--admin-warehouse is not needed)
 
 Re-running: no objects are dropped, but
   - files in the Workspaces under the synced folders that are not in the repository are removed (prune; disable with --no-prune),
     and files that exist in the repository are overwritten (so edits made in the shared Workspaces are lost);
-  - RAW / FEATURES and the RESULTS / REVIEW / MONITORING tables are recreated (skip with --skip-data).
-  Re-running therefore resets the learners' results. Use --skip-data / --no-prune when the environment is already in use.
+  - RAW / FEATURES are built with the same data (seed 42) when they are missing or incomplete; when they already hold the
+    expected rows and the result tables have no rows, nothing is rebuilt. The result tables that setup/02_tables.sql creates
+    with CREATE OR REPLACE (RESULTS.FRAUD_SCORES, RESULTS.INQUIRY_JUDGEMENTS*) lose their rows only with --confirm-reset
+    (skip the step with --skip-data). The audit trail,
+    review and inference tables (REVIEW.QUEUE / DECISIONS, MONITORING.PROMOTION_LOG / METRIC_HISTORY, RESULTS.INFERENCE_LOG, ...)
+    keep their rows. When result tables hold rows of other modules the data step stops, unless --confirm-reset is given.
+  Re-running therefore resets part of the learners' results. Use --skip-data / --no-prune when the environment is already in use.
   If a Workspace has unpublished changes (someone is working in it), the Workspace step stops; use --force only when you are sure.
   Prune only removes published files, never kernel/Snowsight files (__pycache__/, *.pyc, .ipynb_checkpoints/, .snowflake/).
 
@@ -71,6 +76,11 @@ def parse_args(argv=None) -> argparse.Namespace:
         help="sync a Workspace even if it has unpublished changes (a live version); by default the sync stops so that "
         "nobody's work in progress is published or removed",
     )
+    ap.add_argument(
+        "--confirm-reset",
+        action="store_true",
+        help="allow step b to rebuild data when result tables already hold rows of other modules (otherwise it stops; see 'Re-running')",
+    )
     ap.add_argument("--skip-admin", action="store_true", help="skip step a (admin SQL)")
     ap.add_argument("--skip-data", action="store_true", help="skip step b (data load)")
     ap.add_argument("--skip-workspaces", action="store_true", help="skip step c (Workspaces)")
@@ -96,7 +106,7 @@ def build_plan(a: argparse.Namespace) -> list[str]:
         sql = ADMIN_SQL + (f" + {PYPI_SQL}" if a.with_pypi else "")
         plan.append(f"a) admin: run {sql} as {a.admin_role} (warehouse {a.admin_warehouse or 'not set'}; the SQL runs USE ROLE ACCOUNTADMIN)")
     if not a.skip_data:
-        plan.append(f"b) data: as {a.role}: check_environment, load_all (recreates RAW / FEATURES and the RESULTS / REVIEW / MONITORING tables), validate")
+        plan.append(f"b) data: as {a.role}: check_environment, load_all (builds RAW / FEATURES unless already complete; stops if result tables hold rows unless --confirm-reset), validate")
     if not a.skip_workspaces:
         for lang, fqn in workspace_fqns(a).items():
             plan.append(
@@ -109,15 +119,14 @@ def build_plan(a: argparse.Namespace) -> list[str]:
     return plan
 
 
-def app_host(region: str) -> str:
-    return "https://preprod.app.snowflake.com" if "PREPROD" in (region or "").upper() else "https://app.snowflake.com"
+APP_HOST = "https://app.snowflake.com"
 
 
-def workspace_file_url(org: str, account: str, region: str, fqn: str, path: str) -> str:
+def workspace_file_url(org: str, account: str, fqn: str, path: str) -> str:
     """Snowsight URL of a file in a Workspace: <host>/<org>/<account>/#/workspaces/ws/<DB>/<SCHEMA>/<WS>/<path>."""
     db, schema, ws = fqn.split(".")
     segs = "/".join(urllib.parse.quote(x, safe="") for x in (db, schema, ws))
-    return f"{app_host(region)}/{org}/{account}/#/workspaces/ws/{segs}/{urllib.parse.quote(path, safe='/')}"
+    return f"{APP_HOST}/{org}/{account}/#/workspaces/ws/{segs}/{urllib.parse.quote(path, safe='/')}"
 
 
 def open_session(role: str, warehouse: str | None = None):
@@ -150,11 +159,11 @@ def run_admin(a: argparse.Namespace) -> None:
         session.close()
 
 
-def run_data(session) -> None:
+def run_data(session, confirm_reset: bool = False) -> None:
     from common import data_load
 
     data_load.check_environment(session)
-    counts = data_load.load_all(session)
+    counts = data_load.load_all(session, confirm_reset=confirm_reset)
     for k, v in counts.items():
         print(f"loaded {k}: {v}")
     df = data_load.validate(session)
@@ -179,15 +188,13 @@ def print_summary(session, a: argparse.Namespace, ws_results: dict[str, dict[str
     ]:
         rows = session.sql(sql).collect()
         print(f"{label}: " + (", ".join(f"{r['name']} state={r['state']}" for r in rows) or "not found"))
-    org, account, region = session.sql(
-        "SELECT CURRENT_ORGANIZATION_NAME(), CURRENT_ACCOUNT_NAME(), CURRENT_REGION()"
-    ).collect()[0]
+    org, account = session.sql("SELECT CURRENT_ORGANIZATION_NAME(), CURRENT_ACCOUNT_NAME()").collect()[0]
     for lang, fqn in workspace_fqns(a).items():
         counts = ws_results.get(lang)
         if counts is not None:
             print(f"workspace {fqn}: {counts['uploaded']} uploaded, {counts['removed']} removed, {counts['head']} files in head")
         print(f"  open first: notebooks/{lang}/README.md")
-        print("  " + workspace_file_url(org, account, region, fqn, f"notebooks/{lang}/README.md") + "  (best effort; or use Share » Copy URL)")
+        print("  " + workspace_file_url(org, account, fqn, f"notebooks/{lang}/README.md") + "  (best effort; or use Share » Copy URL)")
     print("\nNext steps: learners open the Workspace in Snowsight (Projects > Workspaces, shared Workspaces) and follow")
     print("notebooks/ja/README.md (Japanese) or notebooks/en/README.md (English). Stop the compute pool when you are done.")
 
@@ -208,7 +215,7 @@ def main(argv=None) -> int:
     try:
         session.use_database(DB)
         if not a.skip_data:
-            run_data(session)
+            run_data(session, confirm_reset=a.confirm_reset)
         if not a.skip_workspaces:
             from sync_workspace import UnpublishedChangesError
 

@@ -6,6 +6,7 @@
 # Internal working documents (plan, design notes for maintainers)
 AGENTS.md
 PLAN.md
+REVIEW.md
 
 # Development records and conventions (for maintainers, not for learners)
 docs/*/design/CHANGELOG.md

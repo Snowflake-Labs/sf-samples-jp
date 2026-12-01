@@ -3,7 +3,7 @@ name = "detection-with-ml"
 version = "0.1.0"
 description = "Hands-on for anomaly / violation / fraud detection with ML, and MLOps (dependencies for local development and verification)"
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.12"  # verified with Python 3.11 only (3.12 resolves other numpy / xgboost versions in uv.lock)
 # Dependencies for running the notebooks from a local Jupyter that connects to Snowflake.
 # They are not needed when running in a Snowsight Workspace Notebook, because Container Runtime already includes them.
 # Verified with Python 3.11 (the versions in uv.lock).
@@ -12,10 +12,10 @@ dependencies = [
   "snowflake-ml-python==2.7.0",
   "scikit-learn>=1.9",
   "pandas>=2.3",
-  "numpy>=2.4",
-  "xgboost>=3.2",
-  "torch>=2.15",
-  "plotly>=7.1",
+  "numpy>=2.4,<2.5",
+  "xgboost==3.2.0",
+  "torch==2.15.0",
+  "plotly==7.1.0",
 ]
 
 [dependency-groups]

@@ -2,7 +2,8 @@
 
 Lists the candidates in REVIEW.QUEUE -> shows details (transaction, the customer's usual behavior, score)
 -> generates a reason with AI_COMPLETE (on button click) -> records approve (FRAUD) / reject (LEGIT) / hold (HOLD)
-in REVIEW.DECISIONS. The reviewer is CURRENT_USER().
+in REVIEW.DECISIONS. The reviewer is the person using the app (st.user: user_name, then email). The app runs with owner's
+rights, so CURRENT_USER() would be the app owner for everybody; it is used only when st.user has no name (e.g. a local run).
 
 The UI language (Japanese / English) is selected in the sidebar. The app is deployed together with review_rules.py
 only, so it cannot import common/ and keeps its own text table (TEXT) below.
@@ -22,7 +23,7 @@ TEXT = {
     "ja": {
         "page_title": "不正検知レビュー",
         "title": "不正検知レビュー",
-        "caption": "レビュアー: {user} / 候補は PRIORITY（不確実さ＋金額）の高い順",
+        "caption": "レビュアー: {user} / 候補は PRIORITY（HIGH の境界に近いスコア＋金額）の高い順",
         "filters": "フィルター",
         "band": "帯",
         "status": "状態",
@@ -73,6 +74,15 @@ TEXT = {
         "comment": "コメント",
         "submit": "判定を記録",
         "recorded": "記録しました（ラウンド {round}、状態 {status}）。{extra}",
+        "reviewer_fallback": (
+            "ログインしているユーザー名を取得できなかったため、アプリの所有者（{user}）をレビュアーとして記録します。"
+            "全員が同じ名前になるため、2 人目のレビューは「同じレビュアー」として拒否されます"
+        ),
+        "managers_unset": "REVIEW.MANAGERS が空です。上長の許可リストが未設定のため、3 人目の最終判断は誰でも記録できます（学習用）",
+        "managers_error": "REVIEW.MANAGERS を読めなかったため、上長の最終判断は誰も記録できません（他の判定は続けられます）: {err}",
+        "awaiting_manager": "判定が分かれたため、上長の判断を待っています。",
+        "reason_failed": "AI による理由の生成に失敗しました（判定は続けられます）: {err}",
+        "conflict": "この取引は、画面を開いてから別のレビュアーによって更新されました。再読み込みして、最新の状態を確認してください。",
         "status_msg": {
             "IN_REVIEW": "別のレビュアーによる確認が必要です。",
             "ESCALATED": "判定が分かれました。上長の判断が必要です。",
@@ -81,7 +91,7 @@ TEXT = {
     "en": {
         "page_title": "Fraud Detection Review",
         "title": "Fraud Detection Review",
-        "caption": "Reviewer: {user} / Candidates are sorted by PRIORITY (uncertainty + amount), highest first",
+        "caption": "Reviewer: {user} / Candidates are sorted by PRIORITY (score close to the HIGH boundary + amount), highest first",
         "filters": "Filters",
         "band": "Band",
         "status": "Status",
@@ -133,6 +143,15 @@ TEXT = {
         "comment": "Comment",
         "submit": "Record the decision",
         "recorded": "Recorded (round {round}, status {status}). {extra}",
+        "reviewer_fallback": (
+            "The signed-in user name was not available, so the app owner ({user}) is recorded as the reviewer. "
+            "Everybody gets the same name, so a second review is refused as the same reviewer"
+        ),
+        "managers_unset": "REVIEW.MANAGERS is empty. The manager allow-list is not configured, so anybody can record the third, final decision (fine for learning)",
+        "managers_error": "REVIEW.MANAGERS could not be read, so nobody can record the manager's final decision (other decisions still work): {err}",
+        "awaiting_manager": "The decisions differ; waiting for a manager's decision.",
+        "reason_failed": "The AI reason could not be generated (you can still decide): {err}",
+        "conflict": "This transaction was updated by another reviewer after you opened the screen. Reload and check the latest state.",
         "status_msg": {
             "IN_REVIEW": "Confirmation by another reviewer is required.",
             "ESCALATED": "The decisions differ. A manager's decision is required.",
@@ -164,6 +183,10 @@ def q(sql: str, params=None) -> pd.DataFrame:
     return session.sql(sql, params=params).to_pandas()
 
 
+def run(sql: str, params=None):
+    return session.sql(sql, params=params).collect()
+
+
 @st.cache_data(ttl=20)
 def load_queue(bands: tuple, statuses: tuple, limit: int) -> pd.DataFrame:
     bands = [x for x in bands if x in rr.ALLOWED_BANDS]
@@ -183,9 +206,25 @@ LIMIT ?""",
     )
 
 
+@st.cache_data(ttl=60)
+def load_managers():
+    """(managers, problem) from REVIEW.MANAGERS; see rr.load_managers (fails closed on any error other than a missing table)."""
+    return rr.load_managers(
+        lambda: len(run(f"SHOW TABLES LIKE 'MANAGERS' IN SCHEMA {DB}.REVIEW")) > 0,
+        lambda: q(f"SELECT USER_NAME FROM {DB}.REVIEW.MANAGERS").USER_NAME.dropna().tolist(),
+    )
+
+
 st.title(T["title"])
-user = q("SELECT CURRENT_USER() AS U").U[0]
+user, user_source = rr.resolve_reviewer(getattr(st, "user", None), lambda: q("SELECT CURRENT_USER() AS U").U[0])
 st.caption(T["caption"].format(user=user))
+if user_source == "current_user":
+    st.warning(T["reviewer_fallback"].format(user=user))
+managers, managers_problem = load_managers()
+if managers_problem:
+    st.warning(T["managers_error"].format(err=managers_problem))
+elif managers is None:
+    st.sidebar.info(T["managers_unset"])
 
 with st.sidebar:
     st.header(T["filters"])
@@ -250,6 +289,10 @@ st.write(
     )
 )
 
+if d_status := q(f"SELECT STATUS FROM {DB}.REVIEW.QUEUE WHERE TX_ID = ?", [tx_id]).STATUS.iloc[0]:
+    if d_status == "ESCALATED":
+        st.warning(T["awaiting_manager"])
+
 past = q(
     f"""SELECT DECISION, REVIEWER, REVIEW_ROUND, COMMENT, DECIDED_AT
 FROM {DB}.REVIEW.DECISIONS WHERE TX_ID = ? ORDER BY DECIDED_AT""",
@@ -276,7 +319,10 @@ if st.button(T["reason_button"], key=f"btn_{tx_id}"):
         score=d.SCORE,
     )
     with st.spinner(T["spinner"]):
-        st.session_state[key] = q("SELECT AI_COMPLETE(?, ?) AS R", [LLM_MODEL, prompt]).R[0].strip().strip('"')
+        try:
+            st.session_state[key] = q("SELECT AI_COMPLETE(?, ?) AS R", [LLM_MODEL, prompt]).R[0].strip().strip('"')
+        except Exception as e:  # noqa: BLE001  the reason is optional: do not take the whole screen down
+            st.warning(T["reason_failed"].format(err=str(e)[:300]))
 if key in st.session_state:
     st.info(st.session_state[key])
 
@@ -291,21 +337,23 @@ with st.form(f"form_{tx_id}", clear_on_submit=True):
     comment = st.text_input(T["comment"])
     submitted = st.form_submit_button(T["submit"])
 if submitted:
-    # Re-read the latest history right before recording (another reviewer may have decided while this page was open)
+    # Re-read the latest history and status right before recording (another reviewer may have decided while this page was open)
     fresh = q(
         f"SELECT REVIEWER, DECISION, REVIEW_ROUND FROM {DB}.REVIEW.DECISIONS WHERE TX_ID = ?",
         [tx_id],
     )
-    out = rr.evaluate(list(fresh.itertuples(index=False, name=None)), user, decision, d.BAND, float(d.SCORE), lang=lang)
+    status_now = q(f"SELECT STATUS FROM {DB}.REVIEW.QUEUE WHERE TX_ID = ?", [tx_id]).STATUS.iloc[0]
+    out = rr.evaluate(
+        list(fresh.itertuples(index=False, name=None)), user, decision, d.BAND, float(d.SCORE), lang=lang, managers=managers
+    )
     if not out.ok:
         st.error(out.message)
         st.stop()
-    session.sql(
-        f"INSERT INTO {DB}.REVIEW.DECISIONS (TX_ID, REVIEWER, DECISION, REVIEW_ROUND, COMMENT) "
-        "SELECT ?, CURRENT_USER(), ?, ?, ?",
-        params=[tx_id, decision, out.review_round, comment],
-    ).collect()
-    session.sql(f"UPDATE {DB}.REVIEW.QUEUE SET STATUS = ? WHERE TX_ID = ?", params=[out.status, tx_id]).collect()
+    # One transaction; the queue row is updated only if its status is still the one just read (see rr.record_decision)
+    if not rr.record_decision(run, DB, tx_id, user, decision, out, comment, expected_status=status_now):
+        st.cache_data.clear()
+        st.error(T["conflict"])
+        st.stop()
     st.cache_data.clear()
     st.success(
         T["recorded"].format(round=out.review_round, status=out.status, extra=T["status_msg"].get(out.status, ""))

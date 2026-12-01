@@ -4,8 +4,11 @@ import json
 import time
 from pathlib import Path
 
+import pandas as pd
+
 from common import fraud_train as train
 from common import i18n
+from common import mlops_drift as drift
 from common import mlops as ml
 from common import registry
 
@@ -48,6 +51,14 @@ def run_dag(session, period, threshold=0.5, timeout=600, verbose=True):
         suspend_dag(session)  # put child tasks back to SUSPEND on success, failure, or timeout
 
 
+DAG_BAD_STATES = ("FAILED", "FAILED_AND_AUTO_SUSPENDED", "CANCELLED", "SKIPPED")
+
+
+def dag_failures(latest):
+    """{task: error message or state} for the tasks that ended without finishing the work (so waiting longer is pointless)."""
+    return {k: (v["ERROR_MESSAGE"] or v["STATE"]) for k, v in latest.items() if v["STATE"] in DAG_BAD_STATES}
+
+
 def _run_dag(session, period, threshold, timeout, verbose):
     t0 = time.time()
     for t in reversed(
@@ -76,14 +87,9 @@ ORDER BY SCHEDULED_TIME DESC"""
         states = {k: v["STATE"] for k, v in latest.items()}
         if verbose:
             print(f"[{time.time() - t0:5.0f}s]", states)
-        if any(s == "FAILED" for s in states.values()):
-            raise RuntimeError(
-                {
-                    k: v["ERROR_MESSAGE"]
-                    for k, v in latest.items()
-                    if v["STATE"] == "FAILED"
-                }
-            )
+        bad = dag_failures(latest)
+        if bad:
+            raise RuntimeError(bad)
         if len(states) == 4 and all(s == "SUCCEEDED" for s in states.values()):
             return {k: (v["STATE"], v["SEC"]) for k, v in latest.items()}
         if time.time() - t0 > timeout:
@@ -148,9 +154,20 @@ def load_comparison(session):
     return ml.rows_to_comparison(rows)
 
 
+RETRAIN_PERIODS = ("TRAIN", "PROD_1")  # the periods jobs/retrain.py trains on (labels of other periods are never used)
+
+
 def n_new_labels(session):
-    """Number of reviewed labels not used in training PRODUCTION."""
-    total = session.sql(f"SELECT COUNT(*) FROM {DB}.REVIEW.LABELS").collect()[0][0]
+    """Number of reviewed labels (of the periods the retraining job trains on) not used in training PRODUCTION.
+
+    Labels of other periods (e.g. PROD_2_DRIFT, the evaluation period of the promotion gate) are not counted:
+    the retraining job would never use them, so counting them would keep the trigger firing forever.
+    """
+    periods = ", ".join(f"'{p}'" for p in RETRAIN_PERIODS)
+    total = session.sql(
+        f"SELECT COUNT(*) FROM {DB}.REVIEW.LABELS l JOIN {DB}.FEATURES.TX_FEATURES f USING (TX_ID) "
+        f"WHERE f.PERIOD IN ({periods})"
+    ).collect()[0][0]
     prod = registry.alias_version(session, NAME, "PRODUCTION")
     mv = registry.get_registry(session).get_model(NAME).version(prod)
     used = int(mv.show_metrics().get("n_reviewed_labels", 0))
@@ -170,26 +187,20 @@ def submit_retrain(session, version="AUTO", alias="CHALLENGER"):
     With version="AUTO", registers under a new version name (V3, V4, ...). A version holding PRODUCTION is not replaced.
     """
     import shutil
-    import tempfile
 
-    from common import jobs
+    from common import hitl_retrain, jobs
 
-    d = tempfile.mkdtemp(prefix="retrain_")
-    for src in [
-        ROOT / "jobs/retrain.py",
-        ROOT / "common/fraud_train.py",
-        ROOT / "common/registry.py",
-        ROOT / "common/metrics.py",
-        ROOT / "common/i18n.py",
-    ]:
-        shutil.copy(src, d)
-    return jobs.submit(
-        d,
-        entrypoint="retrain.py",
-        args=["--name", NAME, "--version", version, "--alias", alias],
-        session=session,
-        **jobs.pip_kwargs(session),
-    )
+    d = hitl_retrain.stage_dir()
+    try:
+        return jobs.submit(
+            d,
+            entrypoint="retrain.py",
+            args=["--name", NAME, "--version", version, "--alias", alias],
+            session=session,
+            **jobs.pip_kwargs(session),
+        )
+    finally:
+        shutil.rmtree(d, ignore_errors=True)  # the files have been uploaded to the stage by the time submit returns
 
 
 def compare(
@@ -240,6 +251,15 @@ def promote_if_ok(
     return ok, checks, metrics
 
 
+def _reset_aliases(session, caller):
+    """PRODUCTION=V1 / CHALLENGER=V2. Any move is recorded in PROMOTION_LOG (action RESET), like promote / rollback."""
+    reason = i18n.t(
+        f"ハンズオンの開始/終了状態に戻す（{caller}）", f"Reset to the hands-on start / end state ({caller})"
+    )
+    registry.set_alias_logged(session, NAME, "V1", "PRODUCTION", reason)
+    registry.set_alias_logged(session, NAME, "V2", "CHALLENGER", reason)
+
+
 def reset_demo_state(session, full=False):
     """Reset to the starting state of module 06: PRODUCTION=V1, CHALLENGER=V2. All Tasks are SUSPENDED (Model Monitor is untouched).
 
@@ -249,8 +269,7 @@ def reset_demo_state(session, full=False):
     """
     deploy_dag(session)  # a fresh environment has no DRIFT_FLAG etc., so create them first (idempotent; Tasks stay SUSPENDED)
     suspend_dag(session)
-    registry.set_alias(session, NAME, "V1", "PRODUCTION")
-    registry.set_alias(session, NAME, "V2", "CHALLENGER")
+    _reset_aliases(session, "reset_demo_state")
     cond = "" if full else " WHERE PERIOD = 'PROD_2_DRIFT'"
     for t in ("RESULTS.INFERENCE_LOG", "MONITORING.METRIC_HISTORY", "MONITORING.DRIFT_FLAG"):
         where = cond
@@ -304,6 +323,70 @@ def monitor_drift(session, column, metric="JENSEN_SHANNON"):
     ).to_pandas()
 
 
+DRIFT_COLUMNS = {  # the 7 monitored columns: expression on RESULTS.INFERENCE_LOG (BASELINE_TEST already holds numbers)
+    "SCORE": "SCORE",
+    "AMOUNT_RATIO": "AMOUNT_RATIO",
+    "HOUR": "HOUR::FLOAT",
+    "CNT_1H": "CNT_1H::FLOAT",
+    "CNT_24H": "CNT_24H::FLOAT",
+    "IS_NIGHT": "IFF(IS_NIGHT, 1, 0)",
+    "CHANNEL_EC": "IFF(CHANNEL_EC, 1, 0)",
+}
+
+
+def monitor_drift_table(session, columns, period="PROD_2_DRIFT", min_days=drift.MIN_MONITOR_DAYS):
+    """Drift of each column against the baseline: (table with COLUMN / JS_DISTANCE / SOURCE, note or None).
+
+    Source MODEL_MONITOR: the mean of the Model Monitor daily Jensen-Shannon distance. If the Monitor has no daily metrics
+    (outside its retention, still backfilling, not created) or fewer than min_days days, the distances are computed directly
+    from MONITORING.BASELINE_TEST and RESULTS.INFERENCE_LOG of the period (source BASELINE_VS_LOG, with a PSI column) and
+    the note says so. Raises RuntimeError if that data is empty too.
+    """
+    unknown = [c for c in columns if c not in DRIFT_COLUMNS]
+    if unknown:
+        raise ValueError(f"unknown columns: {unknown}")
+    daily, why = {}, None
+    try:
+        daily = {c: monitor_drift(session, c) for c in columns}
+    except Exception as e:  # noqa: BLE001  the Monitor may not exist or may not be readable
+        why = i18n.t(f"読めませんでした（{type(e).__name__}）", f"could not be read ({type(e).__name__})")
+    if why is None and not drift.needs_fallback(daily.values(), min_days):
+        table = pd.DataFrame(
+            {"COLUMN": list(columns), "JS_DISTANCE": [float(daily[c]["METRIC_VALUE"].mean()) for c in columns], "SOURCE": "MODEL_MONITOR"}
+        )
+        return table, None
+    if why is None:
+        n_days = min(len(f) for f in daily.values())
+        why = (
+            i18n.t("空です", "is empty")
+            if n_days == 0
+            else i18n.t(f"{n_days} 日分しかありません（{min_days} 日未満）", f"has only {n_days} days (fewer than {min_days})")
+        )
+    ver = registry.alias_version(session, NAME, "PRODUCTION")
+    cur_cols = ", ".join(f"{DRIFT_COLUMNS[c]} AS {c}" for c in columns)
+    base = session.sql(f"SELECT {', '.join(columns)} FROM {DB}.MONITORING.BASELINE_TEST").to_pandas()
+    cur = session.sql(
+        f"SELECT {cur_cols} FROM {DB}.RESULTS.INFERENCE_LOG WHERE MODEL_VERSION = '{ver}' AND PERIOD = '{period}'"
+    ).to_pandas()
+    if base.empty or cur.empty:
+        raise RuntimeError(
+            i18n.t(
+                f"Model Monitor の日次指標が使えず（{why}）、代替の計算もできません。BASELINE_TEST と RESULTS.INFERENCE_LOG（{ver}・{period}）が空です。先に Task グラフ（2-1）を実行してください",
+                f"The Model Monitor daily metrics are not usable ({why}) and the fallback has no data: BASELINE_TEST or RESULTS.INFERENCE_LOG ({ver}, {period}) is empty. Run the Task graph (2-1) first",
+            )
+        )
+    table = drift.drift_table(base, cur, columns).assign(SOURCE="BASELINE_VS_LOG")
+    note = i18n.t(
+        f"注意: Model Monitor の日次指標が{why}。保持期間外、バックフィル中、または Monitor が無い可能性があります。"
+        f"代わりに BASELINE_TEST と RESULTS.INFERENCE_LOG（{ver}・{period}）から JS 距離と PSI を直接計算しました。"
+        "期間全体とベースラインの比較で、日次の平均ではないため、値の大きさは Model Monitor と一致するとは限りません（列の順位で読んでください）",
+        f"Note: the Model Monitor daily metrics {why}. They may be outside the retention period, still backfilling, or the Monitor may not exist. "
+        f"The JS distance and the PSI were computed directly from BASELINE_TEST and RESULTS.INFERENCE_LOG ({ver}, {period}) instead. "
+        "This compares the whole period with the baseline instead of averaging daily values, so the magnitudes need not match the Model Monitor (read the ranking of the columns)",
+    )
+    return table, note
+
+
 def create_monitor_and_alert(session, version=None):
     """A Monitor is per version. If version is omitted, use the PRODUCTION version (an existing one is re-created). RUNNING right after creation."""
     version = version or registry.alias_version(session, NAME, "PRODUCTION")
@@ -344,8 +427,7 @@ def suspend_monitoring(session):
 
 def finalize(session):
     """Set the end state of module 06: PRODUCTION=V1 / CHALLENGER=V2, with Task, Alert, and Monitor SUSPENDED."""
-    registry.set_alias(session, NAME, "V1", "PRODUCTION")
-    registry.set_alias(session, NAME, "V2", "CHALLENGER")
+    _reset_aliases(session, "finalize")
     suspend_dag(session)
     suspend_monitoring(session)
     return {

@@ -1,4 +1,4 @@
-"""Synthetic data generator for RAW.CUSTOMERS / RAW.TRANSACTIONS (modules 02, 04a, 06). Seed 42."""
+"""Synthetic data generator for RAW.CUSTOMERS / RAW.TRANSACTIONS (modules 02, 03, 05, 06; module 00 only displays it). Seed 42."""
 
 import numpy as np
 import pandas as pd
@@ -22,7 +22,7 @@ MISSING_CB_RATE = 0.04  # Label gaps (share of fraud for which no chargeback eve
 OBSERVED_RATE_PROD = (
     0.70  # Share of fraud in the PROD periods whose chargeback has arrived (delayed labels; excludes NIGHT_EC)
 )
-OBSERVED_RATE_NIGHT = 0.05  # Same for NIGHT_EC (new tactic, chargebacks have almost not arrived; about 35-40% of PROD_1 fraud in total)
+OBSERVED_RATE_NIGHT = 0.05  # Same for NIGHT_EC (new tactic, chargebacks have almost not arrived; about 48% of PROD_1 true fraud in total: 236 of 492 with seed 42)
 
 
 def generate_customers(rng) -> pd.DataFrame:
@@ -114,7 +114,7 @@ def generate(seed: int = SEED):
     country = np.where(abroad, rng.choice(COUNTRIES_ABROAD, n), home)
     device_new = rng.random(n) < 0.03
     # Legitimate transactions that look like fraud (to create overlap; revised 2026-10-30)
-    # (1) Overseas trips: about 2.5% of legitimate transactions. High amount, foreign country, new device
+    # (1) Overseas trips: about 1.2% of legitimate transactions (probability 0.012). High amount, foreign country, new device
     trip = rng.random(n) < 0.012
     country = np.where(trip, rng.choice(COUNTRIES_ABROAD, n), country)
     amount = np.where(
@@ -124,12 +124,12 @@ def generate(seed: int = SEED):
         trip, rng.choice(["travel", "luxury", "electronics", "restaurant"], n), cat
     )
     device_new = device_new | (trip & (rng.random(n) < 0.2))
-    # (2) Large electronics purchases (domestic): about 1% of legitimate transactions
+    # (2) Large electronics purchases (domestic): about 0.6% of legitimate transactions (probability 0.006, among non-trips)
     big = (~trip) & (rng.random(n) < 0.006)
     amount = np.where(big, (avg * rng.uniform(4, 20, n)).round(-2), amount)
     cat = np.where(big, rng.choice(["electronics", "luxury"], n), cat)
     device_new = device_new | (big & (rng.random(n) < 0.15))
-    # (3) Small late-night EC purchases (e.g. in-game purchases): about 1.5% of legitimate transactions
+    # (3) Small late-night EC purchases (e.g. in-game purchases): about 1.5% of legitimate transactions (probability 0.015, among the rest)
     night = (~trip) & (~big) & (rng.random(n) < 0.015)
     ts = (
         pd.Series(ts)
@@ -155,7 +155,7 @@ def generate(seed: int = SEED):
             "FRAUD_PATTERN": None,
         }
     )
-    # (4) Bursts of small EC purchases: add about 1% of legitimate transactions as bundles of 3-6
+    # (4) Bursts of small EC purchases: add about 1.1% of legitimate transactions as 0.01 * n / 4 bundles of 3-6 rows (mean 4.5)
     n_burst = int(0.01 * n / 4)
     bc = rng.integers(0, N_CUST, n_burst)
     bt = START + pd.to_timedelta(rng.integers(0, days * 86400, n_burst), unit="s")
@@ -239,7 +239,7 @@ def generate(seed: int = SEED):
                 )
             )
         made += k
-    # NIGHT_EC: from 2026-08. 1-3 mid-amount EC transactions late at night (same customer, minutes apart; mostly ec_digital)
+    # NIGHT_EC: from 2026-08 (so it appears in PROD_1 as well as PROD_2_DRIFT). 1-3 mid-amount EC transactions late at night (same customer, minutes apart; mostly ec_digital)
     made = 0
     while made < n_night:
         c = int(rng.integers(0, N_CUST))

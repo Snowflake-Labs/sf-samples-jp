@@ -5,7 +5,9 @@ The result is registered in the Model Registry with the alias CHALLENGER (it is 
 With --no-hitl, REVIEW.LABELS is not used and a comparison (ablation) model is built (no alias).
 With --version AUTO, a new version name (V3, V4, ...) is used. If a version with the same name already exists,
 only that version is re-registered (other versions are not deleted). Replacing a version that holds PRODUCTION is refused.
-TEST is evaluated with the true label TRUE_FRAUD (known because the data is synthetic).
+Evaluation uses the true label TRUE_FRAUD (known because the data is synthetic). TEST lies BEFORE PROD_1 in time, so
+pr_auc_test is only a sanity check (it cannot show whether the model learned the newer pattern). pr_auc_prod2_drift
+is the time-ordered check (PROD_2_DRIFT comes after every training row); it is only recorded, never used to select.
 
 Usage: python retrain.py --name FRAUD_XGB --version V2 --alias CHALLENGER
        python retrain.py --name FRAUD_XGB --version V2_NOHITL --alias NONE --no-hitl
@@ -27,14 +29,23 @@ DB = "DETECTION_ML_STUDY"
 def get_session():
     from snowflake.snowpark import Session
 
-    try:
+    try:  # Inside an ML Job / Workspace, use the active session
         from snowflake.snowpark.context import get_active_session
 
         return get_active_session()
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110  No active session (local run): fall through to the next option
+        pass
+    try:  # Local run from the repository: key-pair authentication (the keychain is not used)
+        import os
+        import sys
+
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # repo root (jobs/ -> ..)
+        from common.session import local_connection_config
+    except ImportError:  # submitted without the repository (flat file / directory): use the container's login options
         from snowflake.ml.utils.connection_params import SnowflakeLoginOptions
 
         return Session.builder.configs(SnowflakeLoginOptions()).create()
+    return Session.builder.configs(local_connection_config()).create()
 
 
 def load(session, use_hitl=True):
@@ -50,7 +61,7 @@ SELECT f.TX_ID, f.PERIOD, {cols}, f.TRUE_FRAUD,
        (l.TX_ID IS NOT NULL AND l.IS_FRAUD <> f.IS_FRAUD) AS FLIPPED, f.IS_FRAUD AS BASE_LABEL
 FROM {DB}.FEATURES.TX_FEATURES f
 LEFT JOIN {labels} l USING (TX_ID)
-WHERE f.PERIOD IN ('TRAIN', 'PROD_1', 'TEST')
+WHERE f.PERIOD IN ('TRAIN', 'PROD_1', 'TEST', 'PROD_2_DRIFT')
 ORDER BY f.TX_ID""").to_pandas()
     return train.stable_order(df)
 
@@ -79,8 +90,12 @@ def main(argv=None, session=None):
     model = train.train_xgb(x_tr, y_tr)
     te["SCORE"] = model.predict_proba(train.prepare(te))[:, 1]
     te["TRUE_FRAUD"] = te.TRUE_FRAUD.astype(bool)
+    fw = df[df.PERIOD == "PROD_2_DRIFT"].copy()
+    fw["SCORE"] = model.predict_proba(train.prepare(fw))[:, 1]
+    fw["TRUE_FRAUD"] = fw.TRUE_FRAUD.astype(bool)
     m = {
         "pr_auc_test": float(pr_auc(te, "TRUE_FRAUD", "SCORE")),
+        "pr_auc_prod2_drift": float(pr_auc(fw, "TRUE_FRAUD", "SCORE")),
         "use_review_labels": not a.no_hitl,
         "train_period": "TRAIN+PROD_1",
         "n_train": len(tr),
