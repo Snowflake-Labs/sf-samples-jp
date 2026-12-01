@@ -1,0 +1,37 @@
+-- MONITORING.FRAUD_MONITOR: monitors the inference log of the given FRAUD_XGB version ({version}) against the baseline (TEST period).
+-- A Model Monitor is per model version. When PRODUCTION changes, recreate it with ops.sync_monitor_to_production() (re-run with {version} replaced).
+-- The actual class is not known at SCORE_BATCH time; the confirmed labels that arrive later (MONITORING.V_GROUND_TRUTH) are joined through a view.
+-- Observed labels contain so few cases of the new fraud pattern that they hide the Recall drop, so this demo uses TRUE_FRAUD as the confirmed label.
+-- ;;
+CREATE OR REPLACE VIEW DETECTION_ML_STUDY.MONITORING.V_INFERENCE AS
+SELECT l.TX_ID, l.TX_TS, l.SCORE, IFF(l.PRED, 1, 0) AS PRED, IFF(g.TRUE_FRAUD, 1, 0) AS IS_FRAUD,
+       l.AMOUNT_RATIO, l.HOUR::FLOAT AS HOUR, l.CNT_1H::FLOAT AS CNT_1H, l.CNT_24H::FLOAT AS CNT_24H,
+       IFF(l.IS_NIGHT, 1, 0) AS IS_NIGHT, IFF(l.CHANNEL_EC, 1, 0) AS CHANNEL_EC
+FROM DETECTION_ML_STUDY.RESULTS.INFERENCE_LOG l
+JOIN DETECTION_ML_STUDY.MONITORING.V_GROUND_TRUTH g USING (TX_ID)
+WHERE l.MODEL_VERSION = '{version}'
+-- ;;
+-- PRED is taken from the inference log (the threshold SCORE_BATCH used), so the baseline matches the monitored source
+CREATE OR REPLACE TABLE DETECTION_ML_STUDY.MONITORING.BASELINE_TEST AS
+SELECT l.TX_ID, l.TX_TS, l.SCORE, IFF(l.PRED, 1, 0) AS PRED, IFF(g.TRUE_FRAUD, 1, 0) AS IS_FRAUD,
+       l.AMOUNT_RATIO, l.HOUR::FLOAT AS HOUR, l.CNT_1H::FLOAT AS CNT_1H, l.CNT_24H::FLOAT AS CNT_24H,
+       IFF(l.IS_NIGHT, 1, 0) AS IS_NIGHT, IFF(l.CHANNEL_EC, 1, 0) AS CHANNEL_EC
+FROM DETECTION_ML_STUDY.RESULTS.INFERENCE_LOG l
+JOIN DETECTION_ML_STUDY.MONITORING.V_GROUND_TRUTH g USING (TX_ID)
+WHERE l.MODEL_VERSION = '{version}' AND l.PERIOD = 'TEST'
+-- ;;
+CREATE OR REPLACE MODEL MONITOR DETECTION_ML_STUDY.MONITORING.FRAUD_MONITOR
+WITH
+  MODEL = DETECTION_ML_STUDY.MODELS.FRAUD_XGB
+  VERSION = '{version}'
+  FUNCTION = 'predict_proba'
+  SOURCE = DETECTION_ML_STUDY.MONITORING.V_INFERENCE
+  BASELINE = DETECTION_ML_STUDY.MONITORING.BASELINE_TEST
+  TIMESTAMP_COLUMN = TX_TS
+  ID_COLUMNS = (TX_ID)
+  PREDICTION_CLASS_COLUMNS = (PRED)
+  PREDICTION_SCORE_COLUMNS = (SCORE)
+  ACTUAL_CLASS_COLUMNS = (IS_FRAUD)
+  WAREHOUSE = DETECTION_ML_WH
+  REFRESH_INTERVAL = '1 day'
+  AGGREGATION_WINDOW = '1 day'
