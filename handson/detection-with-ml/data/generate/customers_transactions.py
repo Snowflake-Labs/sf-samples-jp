@@ -113,7 +113,7 @@ def generate(seed: int = SEED):
     abroad = rng.random(n) < 0.02
     country = np.where(abroad, rng.choice(COUNTRIES_ABROAD, n), home)
     device_new = rng.random(n) < 0.03
-    # Legitimate transactions that look like fraud (to create overlap; revised 2026-10-30)
+    # Legitimate transactions that look like fraud (to create overlap)
     # (1) Overseas trips: about 1.2% of legitimate transactions (probability 0.012). High amount, foreign country, new device
     trip = rng.random(n) < 0.012
     country = np.where(trip, rng.choice(COUNTRIES_ABROAD, n), country)

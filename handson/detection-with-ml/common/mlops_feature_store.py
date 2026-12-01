@@ -82,8 +82,8 @@ def register_all(session, version="V1"):
 
 def training_set(session, fs, base, agg, where="PERIOD IN ('TRAIN','PROD_1')"):
     # The features are keyed by (CUSTOMER_ID, TX_TS) and joined as of the spine timestamp. In the seed-42 data only 2 pairs
-    # (4 rows) share the same customer and timestamp, both inside one period, so a row can get the features of its twin
-    # (checked 2026-12-01); no pair spans two periods. A transaction-id key would remove the ambiguity but is not a
+    # (4 rows) share the same customer and timestamp, both inside one period, so a row can get the features of its twin;
+    # no pair spans two periods. A transaction-id key would remove the ambiguity but is not a
     # Feature Store entity pattern that this module teaches.
     spine = session.sql(f"SELECT {SPINE_COLS} FROM {DB}.RAW.TRANSACTIONS WHERE {where}")
     return fs.generate_training_set(
