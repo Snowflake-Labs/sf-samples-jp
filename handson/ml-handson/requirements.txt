@@ -1,0 +1,15 @@
+# ローカル（setup.sh / src/*.py）の実行に必要なパッケージ。Python 3.11 で動作確認。
+# Notebook（Container Runtime）側には、これらがインストール済みです。
+snowflake-ml-python==2.7.0
+snowflake-snowpark-python==1.56.0
+snowflake-core==1.14.0
+snowflake-connector-python[secure-local-storage]
+xgboost==3.2.0
+scikit-learn
+numba
+pandas
+plotly
+shap
+matplotlib
+nbformat
+tomli; python_version < "3.11"
