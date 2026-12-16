@@ -1,0 +1,9 @@
+bundle:
+  type: custom
+  compute_type: compute_pool
+  language: python
+
+  compute_options:
+    compute_pool: ML_HANDSON_POOL
+    query_warehouse: ML_HANDSON_WH
+    runtime_version: 'V3-CPU-PY3.12'
